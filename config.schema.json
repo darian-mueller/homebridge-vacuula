@@ -1,0 +1,59 @@
+{
+  "pluginAlias": "VacuulaMatter",
+  "pluginType": "platform",
+  "singular": "Vacuula Matter",
+  "plural": "Vacuula Matter",
+  "headerDisplay": "Connect a Neato Gen3 robot through your local Vacuula server.",
+  "footerDisplay": "Matter must be enabled for this Homebridge bridge. Keep Vacuula and Homebridge on the trusted LAN only.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Platform name",
+        "type": "string",
+        "default": "VacuulaMatter"
+      },
+      "baseUrl": {
+        "title": "Vacuula server URL",
+        "type": "string",
+        "default": "http://192.168.2.100:8050",
+        "description": "Local Vacuula server address, including port 8050. Example: http://192.168.2.50:8050"
+      },
+      "robotSerial": {
+        "title": "Robot serial (optional)",
+        "type": "string",
+        "description": "Leave empty to automatically use the first connected Neato Gen3 robot."
+      },
+      "pollInterval": {
+        "title": "Status polling interval (seconds)",
+        "type": "integer",
+        "default": 10,
+        "minimum": 5,
+        "maximum": 60
+      },
+      "mapRefreshInterval": {
+        "title": "Room/map refresh interval (seconds)",
+        "type": "integer",
+        "default": 300,
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "cleaningMode": {
+        "title": "Default cleaning mode",
+        "type": "string",
+        "enum": [
+          "normal",
+          "eco"
+        ],
+        "options": {
+          "normal": "Normal",
+          "eco": "Eco"
+        },
+        "default": "normal"
+      }
+    },
+    "required": [
+      "baseUrl"
+    ]
+  }
+}
