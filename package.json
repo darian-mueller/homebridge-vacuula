@@ -23,5 +23,8 @@
   "bugs": {
     "url": "https://github.com/darian-mueller/homebridge-vacuula/issues"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "scripts": {
+    "test": "node --check index.js && node -e \"JSON.parse(require('node:fs').readFileSync('package.json')); JSON.parse(require('node:fs').readFileSync('config.schema.json'))\""
+  }
 }
