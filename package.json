@@ -1,0 +1,27 @@
+{
+  "name": "homebridge-vacuula-matter",
+  "version": "0.2.0",
+  "description": "Expose Neato Botvac Gen3 robots connected to Vacuula as Matter robotic vacuum cleaners in Homebridge.",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20.0.0",
+    "homebridge": ">=2.0.0"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "homebridge",
+    "matter",
+    "robot-vacuum",
+    "neato",
+    "vacuula"
+  ],
+  "homepage": "https://github.com/darian-mueller/homebridge-vacuula",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/darian-mueller/homebridge-vacuula.git"
+  },
+  "bugs": {
+    "url": "https://github.com/darian-mueller/homebridge-vacuula/issues"
+  },
+  "license": "MIT"
+}
