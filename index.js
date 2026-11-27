@@ -305,8 +305,8 @@ class VacuulaMatterPlatform {
     if (robotState === ROBOT_STATE.ERROR) operationalState = OPERATIONAL.ERROR;
     else if (robotState === ROBOT_STATE.PAUSED) operationalState = OPERATIONAL.PAUSED;
     else if (action === ROBOT_ACTION.DOCKING) operationalState = OPERATIONAL.SEEKING_CHARGER;
-    else if (details.isDocked) operationalState = OPERATIONAL.DOCKED;
     else if (details.isCharging) operationalState = OPERATIONAL.CHARGING;
+    else if (details.isDocked) operationalState = OPERATIONAL.DOCKED;
     else if (robotState === ROBOT_STATE.BUSY) operationalState = OPERATIONAL.RUNNING;
 
     const isRunning = operationalState === OPERATIONAL.RUNNING ||
