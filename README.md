@@ -1,10 +1,12 @@
 # Homebridge Vacuula Matter
 
-A Homebridge platform plugin that exposes a Neato Botvac Gen3 robot connected to a local Vacuula server as a Matter Robotic Vacuum Cleaner (RVC).
+A Homebridge platform plugin that exposes multiple Neato Botvac Gen3 robots connected to a local Vacuula server as independent Matter Robotic Vacuum Cleaner (RVC) devices.
 
 ## Features
 
-- Automatic discovery of connected Neato Gen3 robots through Vacuula.
+- Automatic discovery and independent registration of all connected Neato Gen3 robots through Vacuula.
+- Independent status, battery, room-map cache and command handlers for every robot.
+- Optional serial-number allow-list to select exactly which robots are exposed.
 - Native Matter robotic-vacuum accessory registration.
 - Start whole-home cleaning, pause, resume and return to base.
 - Battery percentage and operational-state reporting.
@@ -26,9 +28,17 @@ Homebridge 2.5.0 is required because the robotic-vacuum Matter accessory is publ
 
 ## Install
 
-The repository is currently private and this package has not been published to npm. Homebridge Config UI X cannot use the ChatGPT/GitHub account connection as credentials for a private GitHub checkout. Do not put a personal access token into a package URL: it can be retained in logs or package metadata.
+The package does not need to be published to npm. It can be installed directly from GitHub using the Homebridge host's terminal.
 
-A distributable package archive must be installed through a trusted method that has access to the private repository, or the owner must explicitly choose to publish the repository/package. Do not expose the Vacuula server API to the Internet.
+For a public repository:
+
+    npm install -g git+https://github.com/darian-mueller/homebridge-vacuula.git
+
+For a private repository, configure an SSH key on the Homebridge host and add its public key to the GitHub account/repository, then run:
+
+    npm install -g git+ssh://git@github.com/darian-mueller/homebridge-vacuula.git
+
+Do not put a personal access token into the install URL or command: it can be retained in shell history or process logs. The Homebridge host needs Git and network access to GitHub. Restart Homebridge after installation. The repository currently remains private, so the SSH method (or a locally transferred package archive) is required until its visibility is changed.
 
 ## Configure
 
@@ -37,7 +47,8 @@ After installation, add the VacuulaMatter platform in the Homebridge UI. The con
 | Field | Description | Default |
 |---|---|---|
 | baseUrl | Vacuula server URL including port 8050 | http://192.168.2.100:8050 |
-| robotSerial | Optional exact robot serial; empty selects the first connected Gen3 robot | empty |
+| robotSerials | Optional list of serial numbers; empty automatically exposes every connected Gen3 robot | empty |
+| robotSerial | Legacy single-robot setting; use robotSerials for multiple robots | empty |
 | pollInterval | Status polling interval, seconds (5–60) | 10 |
 | mapRefreshInterval | Refresh room maps, seconds (60–3600) | 300 |
 | cleaningMode | Default cleaning mode: normal or eco | normal |
@@ -48,7 +59,7 @@ Example platform entry:
       "platform": "VacuulaMatter",
       "name": "VacuulaMatter",
       "baseUrl": "http://192.168.2.50:8050",
-      "robotSerial": "",
+      "robotSerials": [],
       "pollInterval": 10,
       "mapRefreshInterval": 300,
       "cleaningMode": "normal"
@@ -62,7 +73,7 @@ Vacuula's standard API routes do not provide authentication. Keep port 8050 on t
 
 ## Tests and compatibility
 
-npm test runs Node's built-in test runner. It checks syntax at import time and tests payload normalization, robot discovery, state mapping, battery mapping and stable Matter IDs. CI runs the tests on Node.js 22 and 24.
+npm test runs Node's built-in test runner. It checks syntax at import time and tests payload normalization, single- and multi-robot discovery, state mapping, battery mapping and stable Matter IDs. CI runs the tests on Node.js 22 and 24.
 
 Automated tests do not replace an end-to-end test with a live Neato D7, Vacuula server and Apple Home controller. The plugin is a development release until that real-device test is completed. Homebridge Matter is an uncertified implementation; Apple Home may show an uncertified-device warning or limit features.
 
