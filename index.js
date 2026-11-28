@@ -245,7 +245,7 @@ class VacuulaMatterPlatform {
     }
   }
 
-  initialClusters() {
+  initialClusters(context) {
     return {
       rvcRunMode: {
         supportedModes: [
