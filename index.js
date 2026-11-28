@@ -454,7 +454,8 @@ class VacuulaMatterPlatform {
     } finally {
       this.polling = false;
     }
-  }}
+  }
+}
 
 export default (api) => {
   api.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, VacuulaMatterPlatform);
