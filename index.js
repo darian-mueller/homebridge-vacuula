@@ -255,8 +255,11 @@ class VacuulaMatterPlatform {
         currentMode: 0,
       },
       rvcCleanMode: {
-        supportedModes: [{ label: 'Vacuum', mode: 0, modeTags: [{ value: 16385 }] }],
-        currentMode: 0,
+        supportedModes: [
+          { label: 'Vacuum', mode: 0, modeTags: [{ value: 16385 }] },
+          { label: 'Eco vacuum', mode: 1, modeTags: [{ value: 16385 }, { value: 4 }] },
+        ],
+        currentMode: context.cleaningMode === CLEANING_MODE.ECO ? 1 : 0,
       },
       rvcOperationalState: {
         operationalStateList: [
@@ -313,9 +316,21 @@ class VacuulaMatterPlatform {
         rvcRunMode: {
           changeToMode: async (request) => {
             const newMode = Number(request?.newMode);
-            if (newMode === 1) await this.startHouseCleaning(serial);
+            if (newMode === 1) await this.startHouseCleaning(serial, context.cleaningMode);
             else if (newMode === 0) await this.sendCommand(serial, { cmd: 'sendToBase' });
             else throw new Error('Unsupported RVC run mode: ' + newMode);
+          },
+        },
+        rvcCleanMode: {
+          changeToMode: async (request) => {
+            const newMode = Number(request?.newMode);
+            if (newMode !== 0 && newMode !== 1) {
+              throw new Error('Unsupported RVC clean mode: ' + newMode);
+            }
+            context.cleaningMode = newMode === 1 ? CLEANING_MODE.ECO : CLEANING_MODE.NORMAL;
+            await this.matter.updateAccessoryState(context.uuid, this.matter.clusterNames.RvcCleanMode, {
+              currentMode: newMode,
+            });
           },
         },
         rvcOperationalState: {
@@ -327,7 +342,7 @@ class VacuulaMatterPlatform {
           selectAreas: async (request) => {
             const areaIds = Array.isArray(request?.newAreas) ? request.newAreas : [];
             if (areaIds.length === 0) {
-              await this.startHouseCleaning(serial);
+              await this.startHouseCleaning(serial, context.cleaningMode);
               return;
             }
             if (areaIds.length !== 1) {
@@ -339,7 +354,7 @@ class VacuulaMatterPlatform {
               cmd: 'startCleaning',
               params: {
                 category: CLEANING_CATEGORY.MAP,
-                mode: this.cleaningMode,
+                mode: context.cleaningMode,
                 navigationMode: NAVIGATION_MODE_NORMAL,
                 mapId: zone.mapId,
                 boundaryId: zone.zoneId,
@@ -355,12 +370,12 @@ class VacuulaMatterPlatform {
     this.log.info('Registered %s (%s) as a Matter robotic vacuum cleaner.', name, serial);
   }
 
-  async startHouseCleaning(serial) {
+  async startHouseCleaning(serial, cleaningMode = this.cleaningMode) {
     await this.sendCommand(serial, {
       cmd: 'startCleaning',
       params: {
         category: CLEANING_CATEGORY.HOUSE,
-        mode: this.cleaningMode,
+        mode: cleaningMode,
         navigationMode: NAVIGATION_MODE_NORMAL,
       },
     });
@@ -418,6 +433,7 @@ class VacuulaMatterPlatform {
             uuid: null,
             accessory: null,
             zoneLookup: new Map(),
+            cleaningMode: this.cleaningMode,
             lastMapRefresh: 0,
             lastOfflineLog: 0,
           };
