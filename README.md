@@ -15,11 +15,14 @@ A Homebridge platform plugin that exposes a Neato Botvac Gen3 robot connected to
 
 ## Requirements
 
-- Homebridge 2.x and Node.js 22.12 or newer.
+- Homebridge 2.5.0 or newer.
+- Node.js 22.12 or newer.
 - Matter enabled on the Homebridge bridge.
 - A running Vacuula server reachable from the Homebridge host.
 - A Neato Gen3 robot (including Botvac D7) configured to connect to Vacuula.
 - Vacuula's standard API at the local server address, normally http://VACUULA-IP:8050.
+
+Homebridge 2.5.0 is required because the robotic-vacuum Matter accessory is published as its own Matter node, with a separate pairing code/QR code. Older Homebridge versions may expose the RVC device type in the API but do not provide the required external-accessory publishing path.
 
 ## Install
 
@@ -59,7 +62,7 @@ Vacuula's standard API routes do not provide authentication. Keep port 8050 on t
 
 ## Tests and compatibility
 
-npm test runs Node's built-in test runner. It checks syntax at import time and tests payload normalization, robot discovery, state mapping, battery mapping and stable Matter IDs.
+npm test runs Node's built-in test runner. It checks syntax at import time and tests payload normalization, robot discovery, state mapping, battery mapping and stable Matter IDs. CI runs the tests on Node.js 22 and 24.
 
 Automated tests do not replace an end-to-end test with a live Neato D7, Vacuula server and Apple Home controller. The plugin is a development release until that real-device test is completed. Homebridge Matter is an uncertified implementation; Apple Home may show an uncertified-device warning or limit features.
 
