@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  OPERATIONAL, chooseRobot, cleanLabel, mapBatteryState, mapRobotState,
+  OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, mapBatteryState, mapRobotState,
   normalizeRobotList, stableMatterId, unwrapPayload,
 } from '../index.js';
 
@@ -56,4 +56,16 @@ test('battery values use Matter half-percent units and charge-level enums', () =
 test('cleanLabel trims whitespace and applies fallback', () => {
   assert.equal(cleanLabel('  Living   Room  '), 'Living Room');
   assert.equal(cleanLabel('', 'D7'), 'D7');
+});
+
+test('multi-robot discovery returns every connected Gen3 robot and supports an allow-list', () => {
+  const robots = {
+    d7a: { type: 'neato.gen3', connected: true },
+    d7b: { type: 'neato.gen3', connected: true },
+    offline: { type: 'neato.gen3', connected: false },
+    gen4: { type: 'neato.gen4', connected: true },
+  };
+  assert.deepEqual(chooseRobots(robots).map(([serial]) => serial), ['d7a', 'd7b']);
+  assert.deepEqual(chooseRobots(robots, ['d7b']).map(([serial]) => serial), ['d7b']);
+  assert.deepEqual(chooseRobots(robots, ['missing']), []);
 });
