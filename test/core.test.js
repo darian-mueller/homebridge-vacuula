@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  OPERATIONAL, chooseRobot, cleanLabel, mapBatteryState, mapRobotState,
+  normalizeRobotList, stableMatterId, unwrapPayload,
+} from '../index.js';
+
+test('stableMatterId is deterministic and returns a non-zero uint32', () => {
+  const id = stableMatterId('area:map-1:zone-2');
+  assert.equal(id, stableMatterId('area:map-1:zone-2'));
+  assert.ok(Number.isInteger(id) && id > 0 && id <= 0xffffffff);
+});
+
+test('unwrapPayload accepts direct and wrapped API payloads', () => {
+  const value = { state: 2 };
+  assert.equal(unwrapPayload(value), value);
+  assert.deepEqual(unwrapPayload({ data: value }), value);
+  assert.deepEqual(unwrapPayload({ response: value }), value);
+});
+
+test('robot discovery selects connected Gen3 and honours explicit serial', () => {
+  const robots = {
+    old: { type: 'neato.gen3', connected: false },
+    gen4: { type: 'neato.gen4', connected: true },
+    d7: { type: 'neato.gen3', connected: true },
+  };
+  assert.deepEqual(chooseRobot(robots), ['d7', robots.d7]);
+  assert.deepEqual(chooseRobot(robots, 'old'), ['old', robots.old]);
+  assert.deepEqual(normalizeRobotList({ data: robots }), robots);
+  assert.equal(chooseRobot(robots, 'missing'), null);
+});
+
+test('robot states map to Matter operational states', () => {
+  assert.equal(mapRobotState({ state: 4 }), OPERATIONAL.ERROR);
+  assert.equal(mapRobotState({ state: 3 }), OPERATIONAL.PAUSED);
+  assert.equal(mapRobotState({ state: 2 }), OPERATIONAL.RUNNING);
+  assert.equal(mapRobotState({ state: 1, details: { isDocked: true } }), OPERATIONAL.DOCKED);
+  assert.equal(mapRobotState({ state: 1, details: { isCharging: true } }), OPERATIONAL.CHARGING);
+  assert.equal(mapRobotState({ state: 1, action: 4 }), OPERATIONAL.SEEKING_CHARGER);
+  assert.equal(mapRobotState({ state: 1 }), OPERATIONAL.STOPPED);
+});
+
+test('battery values use Matter half-percent units and charge-level enums', () => {
+  assert.deepEqual(mapBatteryState(100, false), {
+    batPercentRemaining: 200, batChargeLevel: 0, batChargeState: 2,
+  });
+  assert.deepEqual(mapBatteryState(15, true), {
+    batPercentRemaining: 30, batChargeLevel: 1, batChargeState: 1,
+  });
+  assert.deepEqual(mapBatteryState(5, false), {
+    batPercentRemaining: 10, batChargeLevel: 2, batChargeState: 3,
+  });
+  assert.equal(mapBatteryState(undefined), null);
+});
+
+test('cleanLabel trims whitespace and applies fallback', () => {
+  assert.equal(cleanLabel('  Living   Room  '), 'Living Room');
+  assert.equal(cleanLabel('', 'D7'), 'D7');
+});
