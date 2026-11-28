@@ -311,7 +311,7 @@ class VacuulaMatterPlatform {
       model: cleanLabel(robot.model, 'Botvac D7 Connected (Gen3)'),
       softwareVersion: String(state?.meta?.firmware || 'Unknown'),
       context: { serial, robotType: GEN3 },
-      clusters: this.initialClusters(),
+      clusters: this.initialClusters(context),
       handlers: {
         rvcRunMode: {
           changeToMode: async (request) => {
