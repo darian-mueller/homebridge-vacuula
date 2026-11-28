@@ -1,27 +1,25 @@
-'use strict';
-
 const PLUGIN_NAME = 'homebridge-vacuula-matter';
 const PLATFORM_NAME = 'VacuulaMatter';
-
 const GEN3 = 'neato.gen3';
+
 const ROBOT_STATE = { IDLE: 1, BUSY: 2, PAUSED: 3, ERROR: 4 };
 const ROBOT_ACTION = { DOCKING: 4 };
 const CLEANING_CATEGORY = { HOUSE: 2, MAP: 4 };
 const CLEANING_MODE = { ECO: 1, NORMAL: 2 };
 const NAVIGATION_MODE_NORMAL = 1;
 
-const OPERATIONAL = {
+export const OPERATIONAL = Object.freeze({
   STOPPED: 0, RUNNING: 1, PAUSED: 2, ERROR: 3,
   SEEKING_CHARGER: 64, CHARGING: 65, DOCKED: 66,
-};
+});
 
-function clamp(value, min, max) {
+export function clamp(value, min, max) {
   const number = Number(value);
   if (!Number.isFinite(number)) return min;
   return Math.max(min, Math.min(max, number));
 }
 
-function stableMatterId(value) {
+export function stableMatterId(value) {
   const input = String(value);
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i += 1) {
@@ -31,9 +29,56 @@ function stableMatterId(value) {
   return (hash >>> 0) || 1;
 }
 
-function cleanLabel(value, fallback) {
+export function cleanLabel(value, fallback = 'Neato') {
   const label = String(value || '').trim().replace(/\s+/g, ' ');
   return (label || fallback).slice(0, 60);
+}
+
+export function unwrapPayload(payload) {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    if (payload.data && typeof payload.data === 'object') return payload.data;
+    if (payload.response && typeof payload.response === 'object') return payload.response;
+  }
+  return payload;
+}
+
+export function normalizeRobotList(payload) {
+  const data = unwrapPayload(payload);
+  return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+}
+
+export function chooseRobot(robots, serial = '') {
+  const entries = Object.entries(normalizeRobotList(robots))
+    .filter(([, robot]) => robot && robot.type === GEN3);
+  if (serial) return entries.find(([key]) => key === serial) || null;
+  return entries.find(([, robot]) => robot.connected === true) || entries[0] || null;
+}
+
+export function mapRobotState(payload) {
+  const state = unwrapPayload(payload);
+  if (!state || typeof state !== 'object') return OPERATIONAL.STOPPED;
+  const details = state.details || {};
+  const robotState = Number(state.state);
+  const action = Number(state.action);
+
+  if (robotState === ROBOT_STATE.ERROR) return OPERATIONAL.ERROR;
+  if (robotState === ROBOT_STATE.PAUSED) return OPERATIONAL.PAUSED;
+  if (action === ROBOT_ACTION.DOCKING) return OPERATIONAL.SEEKING_CHARGER;
+  if (details.isCharging) return OPERATIONAL.CHARGING;
+  if (details.isDocked) return OPERATIONAL.DOCKED;
+  if (robotState === ROBOT_STATE.BUSY) return OPERATIONAL.RUNNING;
+  return OPERATIONAL.STOPPED;
+}
+
+export function mapBatteryState(charge, isCharging = false) {
+  const value = Number(charge);
+  if (!Number.isFinite(value)) return null;
+  const percent = clamp(value, 0, 100);
+  return {
+    batPercentRemaining: Math.round(percent * 2),
+    batChargeLevel: percent <= 10 ? 2 : percent <= 20 ? 1 : 0,
+    batChargeState: isCharging ? 1 : percent >= 100 ? 2 : 3,
+  };
 }
 
 class VacuulaMatterPlatform {
@@ -44,8 +89,8 @@ class VacuulaMatterPlatform {
     this.matter = api.matter;
     this.baseUrl = String(this.config.baseUrl || '').replace(/\/+$/, '');
     this.robotSerial = String(this.config.robotSerial || '').trim();
-    this.pollInterval = clamp(this.config.pollInterval || 10, 5, 60) * 1000;
-    this.mapRefreshInterval = clamp(this.config.mapRefreshInterval || 300, 60, 3600) * 1000;
+    this.pollInterval = clamp(this.config.pollInterval ?? 10, 5, 60) * 1000;
+    this.mapRefreshInterval = clamp(this.config.mapRefreshInterval ?? 300, 60, 3600) * 1000;
     this.cleaningMode = this.config.cleaningMode === 'eco' ? CLEANING_MODE.ECO : CLEANING_MODE.NORMAL;
 
     this.accessory = null;
@@ -65,7 +110,7 @@ class VacuulaMatterPlatform {
       this.log.error('Matter is not enabled for this Homebridge bridge. Enable Matter in the bridge settings, then restart Homebridge.');
       return;
     }
-    if (!this.matter.deviceTypes || !this.matter.deviceTypes.RoboticVacuumCleaner) {
+    if (!this.matter.deviceTypes?.RoboticVacuumCleaner) {
       this.log.error('This Homebridge installation does not expose the Matter RoboticVacuumCleaner device type.');
       return;
     }
@@ -95,44 +140,42 @@ class VacuulaMatterPlatform {
     }, this.pollInterval);
   }
 
-  async request(path, options) {
-    const url = this.baseUrl + '/api' + path;
-    const response = await fetch(url, {
-      ...(options || {}),
-      headers: { 'content-type': 'application/json', ...((options && options.headers) || {}) },
+  async request(path, options = {}) {
+    const response = await fetch(this.baseUrl + '/api' + path, {
+      ...options,
+      headers: { 'content-type': 'application/json', ...(options.headers || {}) },
       signal: AbortSignal.timeout(15000),
     });
     const body = await response.text();
     if (!response.ok) throw new Error('HTTP ' + response.status + ' from Vacuula: ' + body.slice(0, 240));
     if (!body) return null;
-    try { return JSON.parse(body); }
-    catch { throw new Error('Vacuula returned invalid JSON for ' + path); }
+    try {
+      return JSON.parse(body);
+    } catch {
+      throw new Error('Vacuula returned invalid JSON for ' + path);
+    }
   }
 
   async getRobotList() {
-    const data = await this.request('/robots');
-    return data && typeof data === 'object' ? data : {};
-  }
-
-  chooseRobot(robots) {
-    const entries = Object.entries(robots).filter(([, robot]) => robot && robot.type === GEN3);
-    if (this.robotSerial) return entries.find(([serial]) => serial === this.robotSerial) || null;
-    return entries.find(([, robot]) => robot.connected) || entries[0] || null;
+    return normalizeRobotList(await this.request('/robots'));
   }
 
   async sendCommand(serial, command) {
     return this.request('/robot/' + encodeURIComponent(serial) + '/command', {
-      method: 'POST', body: JSON.stringify(command),
+      method: 'POST',
+      body: JSON.stringify(command),
     });
   }
 
   async getRobotState(serial) {
-    return this.sendCommand(serial, { cmd: 'getRobotState' });
+    return unwrapPayload(await this.sendCommand(serial, { cmd: 'getRobotState' }));
   }
 
   async getMaps(serial) {
-    const data = await this.request('/robot/' + encodeURIComponent(serial) + '/maps');
-    return Array.isArray(data) ? data : [];
+    const payload = unwrapPayload(await this.request('/robot/' + encodeURIComponent(serial) + '/maps'));
+    if (Array.isArray(payload)) return payload;
+    if (Array.isArray(payload?.maps)) return payload.maps;
+    return [];
   }
 
   async refreshAreas(serial) {
@@ -142,24 +185,26 @@ class VacuulaMatterPlatform {
     const nextZoneLookup = new Map();
 
     for (const map of maps.slice(0, 12)) {
-      if (!map || !map.id) continue;
+      if (!map || map.id === undefined || map.id === null) continue;
       const mapKey = String(map.id);
       const matterMapId = stableMatterId('map:' + mapKey);
       let response;
       try {
-        response = await this.sendCommand(serial, {
-          cmd: 'getMapBoundaries', params: { mapId: mapKey },
-        });
+        response = unwrapPayload(await this.sendCommand(serial, {
+          cmd: 'getMapBoundaries',
+          params: { mapId: mapKey },
+        }));
       } catch (error) {
         this.log.debug('Could not read boundaries for map %s: %s', mapKey, error.message);
         continue;
       }
 
-      const boundaries = response && response.data && Array.isArray(response.data.boundaries)
-        ? response.data.boundaries : [];
+      const boundaries = Array.isArray(response?.boundaries)
+        ? response.boundaries
+        : Array.isArray(response?.data?.boundaries) ? response.data.boundaries : [];
       const usableZones = boundaries.filter((boundary) =>
         boundary && boundary.type === 'polygon' && boundary.enabled !== false &&
-        typeof boundary.id === 'string'
+        (typeof boundary.id === 'string' || typeof boundary.id === 'number')
       );
 
       if (usableZones.length > 0) {
@@ -169,7 +214,8 @@ class VacuulaMatterPlatform {
         const areaId = stableMatterId('area:' + mapKey + ':' + zone.id);
         const areaName = cleanLabel(zone.name, 'Room');
         supportedAreas.push({
-          areaId, mapId: matterMapId,
+          areaId,
+          mapId: matterMapId,
           areaInfo: { locationInfo: { locationName: areaName } },
         });
         nextZoneLookup.set(areaId, { mapId: mapKey, zoneId: zone.id, name: areaName });
@@ -179,9 +225,13 @@ class VacuulaMatterPlatform {
     this.zoneLookup = nextZoneLookup;
     this.lastMapRefresh = Date.now();
     if (this.accessory) {
-      await this.matter.updateAccessoryState(this.uuid, 'serviceArea', {
-        supportedMaps, supportedAreas, selectedAreas: [], currentArea: null,
-        progress: [], estimatedEndTime: null,
+      await this.matter.updateAccessoryState(this.uuid, this.matter.clusterNames.ServiceArea, {
+        supportedMaps,
+        supportedAreas,
+        selectedAreas: [],
+        currentArea: null,
+        progress: [],
+        estimatedEndTime: null,
       });
     }
   }
@@ -212,15 +262,26 @@ class VacuulaMatterPlatform {
         operationalState: OPERATIONAL.STOPPED,
       },
       powerSource: {
-        status: 0, order: 0, description: 'Neato battery',
-        batPresent: true, batPercentRemaining: 0, batChargeLevel: 0,
-        batChargeState: 0, batReplacementNeeded: false, batReplaceability: 0,
-        batFunctionalWhileCharging: true, batTimeToFullCharge: null,
+        status: 0,
+        order: 0,
+        description: 'Neato battery',
+        batPresent: true,
+        batPercentRemaining: 0,
+        batChargeLevel: 0,
+        batChargeState: 0,
+        batReplacementNeeded: false,
+        batReplaceability: 0,
+        batFunctionalWhileCharging: true,
+        batTimeToFullCharge: null,
         batChargingCurrent: null,
       },
       serviceArea: {
-        supportedMaps: [], supportedAreas: [], selectedAreas: [],
-        currentArea: null, estimatedEndTime: null, progress: [],
+        supportedMaps: [],
+        supportedAreas: [],
+        selectedAreas: [],
+        currentArea: null,
+        estimatedEndTime: null,
+        progress: [],
       },
     };
   }
@@ -234,14 +295,14 @@ class VacuulaMatterPlatform {
       deviceType: this.matter.deviceTypes.RoboticVacuumCleaner,
       serialNumber: serial,
       manufacturer: 'Neato',
-      model: 'Botvac D7 Connected (Gen3)',
-      softwareVersion: state && state.meta && state.meta.firmware ? String(state.meta.firmware) : 'Unknown',
+      model: cleanLabel(robot.model, 'Botvac D7 Connected (Gen3)'),
+      softwareVersion: String(state?.meta?.firmware || 'Unknown'),
       context: { serial, robotType: GEN3 },
       clusters: this.initialClusters(),
       handlers: {
         rvcRunMode: {
           changeToMode: async (request) => {
-            const newMode = Number(request && request.newMode);
+            const newMode = Number(request?.newMode);
             if (newMode === 1) await this.startHouseCleaning(serial);
             else if (newMode === 0) await this.sendCommand(serial, { cmd: 'sendToBase' });
             else throw new Error('Unsupported RVC run mode: ' + newMode);
@@ -254,16 +315,16 @@ class VacuulaMatterPlatform {
         },
         serviceArea: {
           selectAreas: async (request) => {
-            const areaIds = Array.isArray(request && request.newAreas) ? request.newAreas : [];
+            const areaIds = Array.isArray(request?.newAreas) ? request.newAreas : [];
             if (areaIds.length === 0) {
               await this.startHouseCleaning(serial);
               return;
             }
             if (areaIds.length !== 1) {
-              throw new Error('This Neato Gen3 integration supports one room per cleaning run.');
+              throw new Error('Vacuula Gen3 supports only one selected room per cleaning run at present.');
             }
             const zone = this.zoneLookup.get(Number(areaIds[0]));
-            if (!zone) throw new Error('The selected room is no longer available. Refresh the map list and try again.');
+            if (!zone) throw new Error('The selected room is no longer available. Wait for map refresh and try again.');
             await this.sendCommand(serial, {
               cmd: 'startCleaning',
               params: {
@@ -278,6 +339,7 @@ class VacuulaMatterPlatform {
         },
       },
     };
+
     await this.matter.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
     this.accessory = accessory;
     this.log.info('Registered %s (%s) as a Matter robotic vacuum cleaner.', name, serial);
@@ -297,31 +359,28 @@ class VacuulaMatterPlatform {
   async updateState(state) {
     if (!this.accessory || !state) return;
     const details = state.details || {};
-    const battery = clamp(details.charge, 0, 100);
-    const robotState = Number(state.state);
-    const action = Number(state.action);
-
-    let operationalState = OPERATIONAL.STOPPED;
-    if (robotState === ROBOT_STATE.ERROR) operationalState = OPERATIONAL.ERROR;
-    else if (robotState === ROBOT_STATE.PAUSED) operationalState = OPERATIONAL.PAUSED;
-    else if (action === ROBOT_ACTION.DOCKING) operationalState = OPERATIONAL.SEEKING_CHARGER;
-    else if (details.isCharging) operationalState = OPERATIONAL.CHARGING;
-    else if (details.isDocked) operationalState = OPERATIONAL.DOCKED;
-    else if (robotState === ROBOT_STATE.BUSY) operationalState = OPERATIONAL.RUNNING;
-
-    const isRunning = operationalState === OPERATIONAL.RUNNING ||
+    const operationalState = mapRobotState(state);
+    const isActive = operationalState === OPERATIONAL.RUNNING ||
       operationalState === OPERATIONAL.PAUSED ||
       operationalState === OPERATIONAL.SEEKING_CHARGER;
 
-    await this.matter.updateAccessoryState(this.uuid, 'rvcRunMode', { currentMode: isRunning ? 1 : 0 });
-    await this.matter.updateAccessoryState(this.uuid, 'rvcOperationalState', { operationalState });
-    await this.matter.updateAccessoryState(this.uuid, 'powerSource', {
-      status: 0, batPresent: true,
-      batPercentRemaining: Math.round(battery * 2),
-      batChargeLevel: Math.round(battery),
-      batChargeState: details.isCharging ? 1 : (battery >= 100 ? 2 : 3),
-      batReplacementNeeded: false, batFunctionalWhileCharging: true,
+    await this.matter.updateAccessoryState(this.uuid, this.matter.clusterNames.RvcRunMode, {
+      currentMode: isActive ? 1 : 0,
     });
+    await this.matter.updateAccessoryState(this.uuid, this.matter.clusterNames.RvcOperationalState, {
+      operationalState,
+    });
+
+    const battery = mapBatteryState(details.charge, Boolean(details.isCharging));
+    if (battery) {
+      await this.matter.updateAccessoryState(this.uuid, this.matter.clusterNames.PowerSource, {
+        status: 0,
+        batPresent: true,
+        ...battery,
+        batReplacementNeeded: false,
+        batFunctionalWhileCharging: true,
+      });
+    }
   }
 
   async poll() {
@@ -329,7 +388,7 @@ class VacuulaMatterPlatform {
     this.polling = true;
     try {
       const robots = await this.getRobotList();
-      const selected = this.chooseRobot(robots);
+      const selected = chooseRobot(robots, this.robotSerial);
       if (!selected) {
         const now = Date.now();
         if (now - this.lastOfflineLog > 60000) {
@@ -345,18 +404,19 @@ class VacuulaMatterPlatform {
       if (!robot.connected) {
         const now = Date.now();
         if (now - this.lastOfflineLog > 60000) {
-          this.log.warn('Neato Gen3 robot %s is currently disconnected from Vacuula.', serial);
+          this.log.warn('Neato Gen3 robot %s is currently disconnected from Vacuula; waiting for connection.', serial);
           this.lastOfflineLog = now;
         }
+        return;
       }
 
-      let state = null;
-      try { state = await this.getRobotState(serial); }
-      catch (error) { this.log.debug('Could not read current robot state: %s', error.message); }
-
+      const state = await this.getRobotState(serial);
       if (!this.accessory) {
-        try { await this.refreshAreas(serial); }
-        catch (error) { this.log.debug('Initial room discovery failed: %s', error.message); }
+        try {
+          await this.refreshAreas(serial);
+        } catch (error) {
+          this.log.warn('Initial Neato room discovery failed: %s', error.message);
+        }
         await this.registerRobot(serial, robot, state);
       } else if (this.accessory.context.serial !== serial) {
         this.log.warn('The selected robot changed from %s to %s. Restart Homebridge to recreate the Matter accessory.', this.accessory.context.serial, serial);
@@ -365,8 +425,11 @@ class VacuulaMatterPlatform {
 
       if (state) await this.updateState(state);
       if (Date.now() - this.lastMapRefresh >= this.mapRefreshInterval) {
-        try { await this.refreshAreas(serial); }
-        catch (error) { this.log.debug('Room/map refresh failed: %s', error.message); }
+        try {
+          await this.refreshAreas(serial);
+        } catch (error) {
+          this.log.debug('Room/map refresh failed: %s', error.message);
+        }
       }
     } finally {
       this.polling = false;
@@ -374,6 +437,6 @@ class VacuulaMatterPlatform {
   }
 }
 
-module.exports = (api) => {
+export default (api) => {
   api.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, VacuulaMatterPlatform);
 };
