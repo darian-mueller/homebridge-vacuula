@@ -19,10 +19,18 @@
         "default": "http://192.168.2.100:8050",
         "description": "Local Vacuula server address, including port 8050. Example: http://192.168.2.50:8050"
       },
+      "robotSerials": {
+        "title": "Robot serial numbers (optional)",
+        "type": "array",
+        "items": { "type": "string" },
+        "uniqueItems": true,
+        "default": [],
+        "description": "Leave empty to automatically discover all connected Neato Gen3 robots. Add serial numbers to restrict discovery to specific robots."
+      },
       "robotSerial": {
-        "title": "Robot serial (optional)",
+        "title": "Robot serial (legacy, optional)",
         "type": "string",
-        "description": "Leave empty to automatically use the first connected Neato Gen3 robot."
+        "description": "Compatibility setting for older configurations. Use Robot serial numbers for multiple robots."
       },
       "pollInterval": {
         "title": "Status polling interval (seconds)",
