@@ -54,6 +54,13 @@ export function chooseRobot(robots, serial = '') {
   return entries.find(([, robot]) => robot.connected === true) || entries[0] || null;
 }
 
+export function chooseRobots(robots, serials = []) {
+  const entries = Object.entries(normalizeRobotList(robots))
+    .filter(([serial, robot]) => robot && robot.type === GEN3 &&
+      robot.connected === true && (!serials.length || serials.includes(serial)));
+  return entries;
+}
+
 export function mapRobotState(payload) {
   const state = unwrapPayload(payload);
   if (!state || typeof state !== 'object') return OPERATIONAL.STOPPED;
@@ -89,17 +96,18 @@ class VacuulaMatterPlatform {
     this.matter = api.matter;
     this.baseUrl = String(this.config.baseUrl || '').replace(/\/+$/, '');
     this.robotSerial = String(this.config.robotSerial || '').trim();
+    this.robotSerials = Array.isArray(this.config.robotSerials)
+      ? this.config.robotSerials.map((value) => String(value).trim()).filter(Boolean)
+      : [];
+    if (this.robotSerial && this.robotSerials.length === 0) this.robotSerials = [this.robotSerial];
     this.pollInterval = clamp(this.config.pollInterval ?? 10, 5, 60) * 1000;
     this.mapRefreshInterval = clamp(this.config.mapRefreshInterval ?? 300, 60, 3600) * 1000;
     this.cleaningMode = this.config.cleaningMode === 'eco' ? CLEANING_MODE.ECO : CLEANING_MODE.NORMAL;
 
-    this.accessory = null;
-    this.uuid = null;
+    this.robots = new Map();
     this.timer = null;
     this.stopped = false;
     this.polling = false;
-    this.lastMapRefresh = 0;
-    this.zoneLookup = new Map();
     this.lastOfflineLog = 0;
 
     if (!this.baseUrl || !/^https?:\/\//i.test(this.baseUrl)) {
@@ -178,7 +186,8 @@ class VacuulaMatterPlatform {
     return [];
   }
 
-  async refreshAreas(serial) {
+  async refreshAreas(context) {
+    const { serial } = context;
     const maps = await this.getMaps(serial);
     const supportedMaps = [];
     const supportedAreas = [];
@@ -222,10 +231,10 @@ class VacuulaMatterPlatform {
       }
     }
 
-    this.zoneLookup = nextZoneLookup;
-    this.lastMapRefresh = Date.now();
-    if (this.accessory) {
-      await this.matter.updateAccessoryState(this.uuid, this.matter.clusterNames.ServiceArea, {
+    context.zoneLookup = nextZoneLookup;
+    context.lastMapRefresh = Date.now();
+    if (context.accessory) {
+      await this.matter.updateAccessoryState(context.uuid, this.matter.clusterNames.ServiceArea, {
         supportedMaps,
         supportedAreas,
         selectedAreas: [],
@@ -286,11 +295,12 @@ class VacuulaMatterPlatform {
     };
   }
 
-  async registerRobot(serial, robot, state) {
+  async registerRobot(context, robot, state) {
+    const { serial } = context;
     const name = cleanLabel(robot.name, 'Neato Botvac D7');
-    this.uuid = this.matter.uuid.generate('vacuula-matter:' + serial);
+    context.uuid = this.matter.uuid.generate('vacuula-matter:' + serial);
     const accessory = {
-      UUID: this.uuid,
+      UUID: context.uuid,
       displayName: name,
       deviceType: this.matter.deviceTypes.RoboticVacuumCleaner,
       serialNumber: serial,
@@ -323,7 +333,7 @@ class VacuulaMatterPlatform {
             if (areaIds.length !== 1) {
               throw new Error('Vacuula Gen3 supports only one selected room per cleaning run at present.');
             }
-            const zone = this.zoneLookup.get(Number(areaIds[0]));
+            const zone = context.zoneLookup.get(Number(areaIds[0]));
             if (!zone) throw new Error('The selected room is no longer available. Wait for map refresh and try again.');
             await this.sendCommand(serial, {
               cmd: 'startCleaning',
@@ -341,7 +351,7 @@ class VacuulaMatterPlatform {
     };
 
     await this.matter.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-    this.accessory = accessory;
+    context.accessory = accessory;
     this.log.info('Registered %s (%s) as a Matter robotic vacuum cleaner.', name, serial);
   }
 
@@ -356,24 +366,24 @@ class VacuulaMatterPlatform {
     });
   }
 
-  async updateState(state) {
-    if (!this.accessory || !state) return;
+  async updateState(context, state) {
+    if (!context.accessory || !state) return;
     const details = state.details || {};
     const operationalState = mapRobotState(state);
     const isActive = operationalState === OPERATIONAL.RUNNING ||
       operationalState === OPERATIONAL.PAUSED ||
       operationalState === OPERATIONAL.SEEKING_CHARGER;
 
-    await this.matter.updateAccessoryState(this.uuid, this.matter.clusterNames.RvcRunMode, {
+    await this.matter.updateAccessoryState(context.uuid, this.matter.clusterNames.RvcRunMode, {
       currentMode: isActive ? 1 : 0,
     });
-    await this.matter.updateAccessoryState(this.uuid, this.matter.clusterNames.RvcOperationalState, {
+    await this.matter.updateAccessoryState(context.uuid, this.matter.clusterNames.RvcOperationalState, {
       operationalState,
     });
 
     const battery = mapBatteryState(details.charge, Boolean(details.isCharging));
     if (battery) {
-      await this.matter.updateAccessoryState(this.uuid, this.matter.clusterNames.PowerSource, {
+      await this.matter.updateAccessoryState(context.uuid, this.matter.clusterNames.PowerSource, {
         status: 0,
         batPresent: true,
         ...battery,
@@ -388,54 +398,63 @@ class VacuulaMatterPlatform {
     this.polling = true;
     try {
       const robots = await this.getRobotList();
-      const selected = chooseRobot(robots, this.robotSerial);
-      if (!selected) {
+      const selected = chooseRobots(robots, this.robotSerials);
+      if (selected.length === 0) {
         const now = Date.now();
         if (now - this.lastOfflineLog > 60000) {
-          this.log.warn(this.robotSerial
-            ? 'Configured Neato Gen3 robot %s was not found in Vacuula.'
-            : 'No Neato Gen3 robot was found in Vacuula.');
+          this.log.warn(this.robotSerials.length
+            ? 'None of the configured Neato Gen3 robots is currently connected to Vacuula.'
+            : 'No connected Neato Gen3 robots were found in Vacuula.');
           this.lastOfflineLog = now;
         }
         return;
       }
 
-      const [serial, robot] = selected;
-      if (!robot.connected) {
-        const now = Date.now();
-        if (now - this.lastOfflineLog > 60000) {
-          this.log.warn('Neato Gen3 robot %s is currently disconnected from Vacuula; waiting for connection.', serial);
-          this.lastOfflineLog = now;
+      for (const [serial, robot] of selected) {
+        let context = this.robots.get(serial);
+        if (!context) {
+          context = {
+            serial,
+            uuid: null,
+            accessory: null,
+            zoneLookup: new Map(),
+            lastMapRefresh: 0,
+            lastOfflineLog: 0,
+          };
+          this.robots.set(serial, context);
         }
-        return;
-      }
 
-      const state = await this.getRobotState(serial);
-      if (!this.accessory) {
         try {
-          await this.refreshAreas(serial);
-        } catch (error) {
-          this.log.warn('Initial Neato room discovery failed: %s', error.message);
-        }
-        await this.registerRobot(serial, robot, state);
-      } else if (this.accessory.context.serial !== serial) {
-        this.log.warn('The selected robot changed from %s to %s. Restart Homebridge to recreate the Matter accessory.', this.accessory.context.serial, serial);
-        return;
-      }
+          const state = await this.getRobotState(serial);
+          if (!context.accessory) {
+            try {
+              await this.refreshAreas(context);
+            } catch (error) {
+              this.log.warn('Initial room discovery failed for Neato %s: %s', serial, error.message);
+            }
+            await this.registerRobot(context, robot, state);
+          }
 
-      if (state) await this.updateState(state);
-      if (Date.now() - this.lastMapRefresh >= this.mapRefreshInterval) {
-        try {
-          await this.refreshAreas(serial);
+          if (state) await this.updateState(context, state);
+          if (Date.now() - context.lastMapRefresh >= this.mapRefreshInterval) {
+            try {
+              await this.refreshAreas(context);
+            } catch (error) {
+              this.log.debug('Room/map refresh failed for Neato %s: %s', serial, error.message);
+            }
+          }
         } catch (error) {
-          this.log.debug('Room/map refresh failed: %s', error.message);
+          const now = Date.now();
+          if (now - context.lastOfflineLog > 60000) {
+            this.log.warn('Could not update Neato Gen3 robot %s: %s', serial, error.message);
+            context.lastOfflineLog = now;
+          }
         }
       }
     } finally {
       this.polling = false;
     }
-  }
-}
+  }}
 
 export default (api) => {
   api.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, VacuulaMatterPlatform);
