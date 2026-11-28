@@ -288,7 +288,7 @@ class VacuulaMatterPlatform {
 
   async registerRobot(serial, robot, state) {
     const name = cleanLabel(robot.name, 'Neato Botvac D7');
-    this.uuid = this.api.hap.uuid.generate('vacuula-matter:' + serial);
+    this.uuid = this.matter.uuid.generate('vacuula-matter:' + serial);
     const accessory = {
       UUID: this.uuid,
       displayName: name,
