@@ -35,9 +35,22 @@ export function cleanLabel(value, fallback = 'Neato') {
 }
 
 export function unwrapPayload(payload) {
-  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-    if (payload.data && typeof payload.data === 'object') return payload.data;
-    if (payload.response && typeof payload.response === 'object') return payload.response;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+
+  // A native Neato Gen3 getRobotState response contains both a top-level
+  // "data" object and the actual state/details fields at the same level.
+  // Do not mistake that protocol-level "data" field for an API envelope.
+  const isNeatoState = [
+    'state', 'details', 'action', 'cleaning',
+    'availableCommands', 'availableServices', 'meta',
+  ].some((key) => Object.hasOwn(payload, key));
+  if (isNeatoState) return payload;
+
+  if (payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)) {
+    return unwrapPayload(payload.data);
+  }
+  if (payload.response && typeof payload.response === 'object' && !Array.isArray(payload.response)) {
+    return unwrapPayload(payload.response);
   }
   return payload;
 }
@@ -82,6 +95,9 @@ export function mapRobotState(payload) {
 }
 
 export function mapBatteryState(charge, isCharging = false) {
+  // Number(null) and Number('') both evaluate to zero. Treat missing battery
+  // telemetry as unavailable instead of publishing a false 0% battery level.
+  if (charge === null || charge === undefined || charge === '' || typeof charge === 'boolean') return null;
   const value = Number(charge);
   if (!Number.isFinite(value)) return null;
   const percent = clamp(value, 0, 100);
