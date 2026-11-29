@@ -28,6 +28,26 @@ test('unwrapPayload accepts direct and wrapped API payloads without discarding N
   };
   assert.equal(unwrapPayload(nucleoState), nucleoState);
   assert.equal(unwrapPayload({ response: { data: nucleoState } }), nucleoState);
+  assert.equal(mapRobotState(nucleoState), OPERATIONAL.RUNNING);
+
+  // The same native state fields must carry charging through to Matter.
+  const chargingState = {
+    ...nucleoState,
+    state: 1,
+    action: 0,
+    details: { charge: 73, isCharging: true, isDocked: true },
+  };
+  assert.equal(mapRobotState(chargingState), OPERATIONAL.CHARGING);
+  assert.deepEqual(mapBatteryState(chargingState.details.charge, chargingState.details.isCharging), {
+    batPercentRemaining: 146,
+    batChargeLevel: 0,
+    batChargeState: 1,
+  });
+
+  // Preserve array-valued API envelopes used by map discovery.
+  const maps = [{ id: 'map-1' }, { id: 'map-2' }];
+  assert.deepEqual(unwrapPayload({ data: maps }), maps);
+  assert.deepEqual(unwrapPayload({ response: { data: maps } }), maps);
 });
 
 test('robot discovery selects connected Gen3 and honours explicit serial', () => {
