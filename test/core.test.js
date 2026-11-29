@@ -11,11 +11,23 @@ test('stableMatterId is deterministic and returns a non-zero uint32', () => {
   assert.ok(Number.isInteger(id) && id > 0 && id <= 0xffffffff);
 });
 
-test('unwrapPayload accepts direct and wrapped API payloads', () => {
+test('unwrapPayload accepts direct and wrapped API payloads without discarding Neato state fields', () => {
   const value = { state: 2 };
   assert.equal(unwrapPayload(value), value);
   assert.deepEqual(unwrapPayload({ data: value }), value);
   assert.deepEqual(unwrapPayload({ response: value }), value);
+
+  // Native Neato Gen3 responses include an unrelated top-level data object.
+  const nucleoState = {
+    version: 1,
+    result: 'ok',
+    data: {},
+    state: 2,
+    action: 1,
+    details: { charge: 73, isCharging: false },
+  };
+  assert.equal(unwrapPayload(nucleoState), nucleoState);
+  assert.equal(unwrapPayload({ response: { data: nucleoState } }), nucleoState);
 });
 
 test('robot discovery selects connected Gen3 and honours explicit serial', () => {
@@ -57,6 +69,9 @@ test('battery values use Matter half-percent units and charge-level enums', () =
     batPercentRemaining: 10, batChargeLevel: 2, batChargeState: 3,
   });
   assert.equal(mapBatteryState(undefined), null);
+  assert.equal(mapBatteryState(null), null);
+  assert.equal(mapBatteryState(''), null);
+  assert.equal(mapBatteryState(false), null);
 });
 
 test('cleanLabel trims whitespace and applies fallback', () => {
