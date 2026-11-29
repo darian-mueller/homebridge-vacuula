@@ -46,10 +46,11 @@ export function unwrapPayload(payload) {
   ].some((key) => Object.hasOwn(payload, key));
   if (isNeatoState) return payload;
 
-  if (payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)) {
+  // API envelopes may contain either objects or arrays (for example maps).
+  if (payload.data && typeof payload.data === 'object') {
     return unwrapPayload(payload.data);
   }
-  if (payload.response && typeof payload.response === 'object' && !Array.isArray(payload.response)) {
+  if (payload.response && typeof payload.response === 'object') {
     return unwrapPayload(payload.response);
   }
   return payload;
