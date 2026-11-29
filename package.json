@@ -1,6 +1,6 @@
 {
   "name": "homebridge-vacuula-matter",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Expose Neato Botvac Gen3 robots connected to Vacuula as Matter robotic vacuum cleaners in Homebridge.",
   "type": "module",
   "main": "index.js",

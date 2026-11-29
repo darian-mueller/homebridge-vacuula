@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, mapBatteryState, mapRobotState,
+  OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, mapBatteryState, mapRobotState,
   normalizeRobotList, stableMatterId, unwrapPayload,
 } from '../index.js';
 
@@ -28,6 +28,12 @@ test('robot discovery selects connected Gen3 and honours explicit serial', () =>
   assert.deepEqual(chooseRobot(robots, 'old'), ['old', robots.old]);
   assert.deepEqual(normalizeRobotList({ data: robots }), robots);
   assert.equal(chooseRobot(robots, 'missing'), null);
+});
+
+test('Matter operational state list omits labels for standard states', () => {
+  const states = createOperationalStateList();
+  assert.deepEqual(states.map((state) => state.operationalStateId), [0, 1, 2, 3, 64, 65, 66]);
+  assert.ok(states.every((state) => !Object.hasOwn(state, 'operationalStateLabel')));
 });
 
 test('robot states map to Matter operational states', () => {

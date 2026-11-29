@@ -61,6 +61,10 @@ export function chooseRobots(robots, serials = []) {
   return entries;
 }
 
+export function createOperationalStateList() {
+  return [0, 1, 2, 3, 64, 65, 66].map((operationalStateId) => ({ operationalStateId }));
+}
+
 export function mapRobotState(payload) {
   const state = unwrapPayload(payload);
   if (!state || typeof state !== 'object') return OPERATIONAL.STOPPED;
@@ -262,15 +266,9 @@ class VacuulaMatterPlatform {
         currentMode: context.cleaningMode === CLEANING_MODE.ECO ? 1 : 0,
       },
       rvcOperationalState: {
-        operationalStateList: [
-          { operationalStateId: 0, operationalStateLabel: 'Stopped' },
-          { operationalStateId: 1, operationalStateLabel: 'Running' },
-          { operationalStateId: 2, operationalStateLabel: 'Paused' },
-          { operationalStateId: 3, operationalStateLabel: 'Error' },
-          { operationalStateId: 64, operationalStateLabel: 'Seeking charger' },
-          { operationalStateId: 65, operationalStateLabel: 'Charging' },
-          { operationalStateId: 66, operationalStateLabel: 'Docked' },
-        ],
+        // Matter only permits OperationalStateLabel for manufacturer-specific IDs
+        // (0x80-0xBF). These are standard RVC states, so omit labels.
+        operationalStateList: createOperationalStateList(),
         operationalState: OPERATIONAL.STOPPED,
       },
       powerSource: {
