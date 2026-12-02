@@ -397,7 +397,7 @@ class VacuulaMatterPlatform {
           selectAreas: async (request) => {
             const areaIds = Array.isArray(request?.newAreas) ? request.newAreas : [];
             if (areaIds.length === 0) {
-              await this.startHouseCleaning(serial, context.cleaningMode);
+              await this.startHouseCleaning(serial, context.cleaningMode, context.navigationMode);
               return;
             }
             if (areaIds.length !== 1) {
