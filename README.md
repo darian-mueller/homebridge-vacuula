@@ -11,7 +11,7 @@ A Homebridge platform plugin that exposes multiple Neato Botvac Gen3 robots conn
 - Start whole-home cleaning, pause, resume and return to base.
 - Battery percentage and operational-state reporting.
 - Room selection through Matter Service Area when Vacuula exposes enabled polygon zones.
-- Select all six Neato D7 cleaning/navigation combinations from Apple Home: Turbo or Eco with Normal, Extra Care or Deep navigation. The selection applies to the next whole-home or room cleaning run and is tracked independently for each robot during the plugin runtime.
+- Select Neato cleaning/navigation combinations from Apple Home: Turbo or Eco with Normal or Extra Care navigation, plus Deep navigation on identified D7 models. The selection applies to the next whole-home or room cleaning run and is tracked independently for each robot during the plugin runtime.
 - No cloud account, relay or third-party npm dependency.
 
 **Gen3 limitation:** Vacuula currently documents Gen3 multi-zone cleaning as still in development. This plugin therefore accepts exactly one room per cleaning run.
@@ -66,7 +66,7 @@ Example platform entry:
       "cleaningMode": "normal"
     }
 
-The plugin refuses to start its polling loop if Matter is not enabled or the RVC device type is unavailable. The Matter clean-mode selector exposes six combinations: **Turbo**, **Eco**, **Turbo - Extra Care**, **Eco - Extra Care**, **Turbo - Deep** and **Eco - Deep**. Vacuula calls Neato’s Turbo profile `NORMAL` internally, so the existing `normal` configuration value remains backward-compatible and means Turbo. Extra Care and Deep are navigation modes, passed separately as `navigationMode` values 2 and 3. Changing the mode in Apple Home selects the combination for the next cleaning run; it does not interrupt or reconfigure a run already in progress. The selected combination is kept separately for each robot while the plugin is running; after a Homebridge restart, the configured default is used again.
+The plugin refuses to start its polling loop if Matter is not enabled or the RVC device type is unavailable. The Matter clean-mode selector exposes **Turbo**, **Eco**, **Turbo - Extra Care** and **Eco - Extra Care** on supported Gen3 models. On identified D7 robots it additionally exposes **Turbo - Deep** and **Eco - Deep**. Vacuula calls Neato’s Turbo profile `NORMAL` internally, so the existing `normal` configuration value remains backward-compatible and means Turbo. Extra Care and Deep are navigation modes, passed separately as `navigationMode` values 2 and 3. Changing the mode in Apple Home selects the combination for the next cleaning run; it does not interrupt or reconfigure a run already in progress. The selected combination is kept separately for each robot while the plugin is running; after a Homebridge restart, the configured default is used again. The Deep navigation option is exposed only when the robot's model or name identifies it as a D7.
 
 ## Network security
 
