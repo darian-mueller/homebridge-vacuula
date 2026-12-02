@@ -422,7 +422,7 @@ class VacuulaMatterPlatform {
       params: {
         category: CLEANING_CATEGORY.HOUSE,
         mode: cleaningMode,
-        navigationMode: NAVIGATION_MODE_NORMAL,
+        navigationMode,
       },
     });
   }
