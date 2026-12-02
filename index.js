@@ -40,7 +40,6 @@ export function getMatterCleanModes(supportsDeep = true) {
       modeTags: [
         { value: 16385 }, // Vacuum
         ...(cleaningMode === CLEANING_MODE.ECO ? [{ value: 4 }] : []), // LowEnergy
-        ...(navigationMode === NAVIGATION_MODE.DEEP ? [{ value: 16384 }] : []), // DeepClean
       ],
     }));
 }
