@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState,
+  CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, createStartCleaningParams, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState,
   normalizeRobotList, stableMatterId, unwrapPayload,
 } from '../index.js';
 
@@ -143,4 +143,26 @@ test('Matter exposes six correctly tagged D7 cleaning modes', () => {
   assert.ok(modes[1].modeTags.some((tag) => tag.value === 4), 'Eco must include LowEnergy tag');
   assert.ok(modes[4].modeTags.some((tag) => tag.value === 16384), 'Deep must include DeepClean tag');
   assert.ok(!modes[2].modeTags.some((tag) => tag.value === 16384), 'Extra Care is not DeepClean');
+});
+
+test('whole-home and room commands preserve all six cleaning/navigation combinations', () => {
+  const cases = [
+    [CLEANING_MODE.NORMAL, NAVIGATION_MODE.NORMAL],
+    [CLEANING_MODE.ECO, NAVIGATION_MODE.NORMAL],
+    [CLEANING_MODE.NORMAL, NAVIGATION_MODE.EXTRA_CARE],
+    [CLEANING_MODE.ECO, NAVIGATION_MODE.EXTRA_CARE],
+    [CLEANING_MODE.NORMAL, NAVIGATION_MODE.DEEP],
+    [CLEANING_MODE.ECO, NAVIGATION_MODE.DEEP],
+  ];
+
+  for (const [mode, navigationMode] of cases) {
+    assert.deepEqual(
+      createStartCleaningParams(2, mode, navigationMode),
+      { category: 2, mode, navigationMode },
+    );
+    assert.deepEqual(
+      createStartCleaningParams(4, mode, navigationMode, { mapId: 123, zoneId: 456 }),
+      { category: 4, mode, navigationMode, mapId: 123, boundaryId: 456 },
+    );
+  }
 });
