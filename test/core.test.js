@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CLEANING_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, mapBatteryState, mapMatterCleanMode, mapRobotState, mapVacuulaCleanMode,
+  CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState,
   normalizeRobotList, stableMatterId, unwrapPayload,
 } from '../index.js';
 
@@ -111,12 +111,36 @@ test('multi-robot discovery returns every connected Gen3 robot and supports an a
   assert.deepEqual(chooseRobots(robots, ['missing']), []);
 });
 
-test('Matter clean modes map to Neato D7 Eco and Turbo profiles', () => {
-  // Matter mode IDs are local to the accessory; Vacuula uses its Gen3 enum.
-  assert.equal(mapMatterCleanMode(0), CLEANING_MODE.NORMAL); // Turbo
-  assert.equal(mapMatterCleanMode(1), CLEANING_MODE.ECO);
-  assert.equal(mapMatterCleanMode(2), null);
-  assert.equal(mapVacuulaCleanMode(CLEANING_MODE.NORMAL), 0);
-  assert.equal(mapVacuulaCleanMode(CLEANING_MODE.ECO), 1);
-  assert.equal(mapVacuulaCleanMode(0), null);
+test('Matter clean modes map all six Neato D7 cleaning/navigation combinations', () => {
+  const expected = [
+    { mode: 0, cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.NORMAL },
+    { mode: 1, cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.NORMAL },
+    { mode: 2, cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.EXTRA_CARE },
+    { mode: 3, cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.EXTRA_CARE },
+    { mode: 4, cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.DEEP },
+    { mode: 5, cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.DEEP },
+  ];
+
+  for (const item of expected) {
+    assert.deepEqual(mapMatterCleanMode(item.mode), {
+      cleaningMode: item.cleaningMode,
+      navigationMode: item.navigationMode,
+    });
+  }
+  assert.equal(mapMatterCleanMode(6), null);
+  assert.equal(mapMatterCleanMode(-1), null);
+});
+
+test('Matter exposes six correctly tagged D7 cleaning modes', () => {
+  const modes = getMatterCleanModes();
+  assert.equal(modes.length, 6);
+  assert.deepEqual(modes.map(({ label }) => label), [
+    'Turbo', 'Eco', 'Turbo - Extra Care', 'Eco - Extra Care', 'Turbo - Deep', 'Eco - Deep',
+  ]);
+  for (const mode of modes) {
+    assert.ok(mode.modeTags.some((tag) => tag.value === 16385), 'every mode must include Vacuum tag');
+  }
+  assert.ok(modes[1].modeTags.some((tag) => tag.value === 4), 'Eco must include LowEnergy tag');
+  assert.ok(modes[4].modeTags.some((tag) => tag.value === 16384), 'Deep must include DeepClean tag');
+  assert.ok(!modes[2].modeTags.some((tag) => tag.value === 16384), 'Extra Care is not DeepClean');
 });
