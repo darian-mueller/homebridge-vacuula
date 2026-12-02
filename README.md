@@ -11,6 +11,7 @@ A Homebridge platform plugin that exposes multiple Neato Botvac Gen3 robots conn
 - Start whole-home cleaning, pause, resume and return to base.
 - Battery percentage and operational-state reporting.
 - Room selection through Matter Service Area when Vacuula exposes enabled polygon zones.
+- Select the Neato D7 cleaning profile (Turbo or Eco) from Apple Home; the selection applies to the next whole-home or room cleaning run and is handled independently for each robot.
 - No cloud account, relay or third-party npm dependency.
 
 **Gen3 limitation:** Vacuula currently documents Gen3 multi-zone cleaning as still in development. This plugin therefore accepts exactly one room per cleaning run.
@@ -51,7 +52,7 @@ After installation, add the VacuulaMatter platform in the Homebridge UI. The con
 | robotSerial | Legacy single-robot setting; use robotSerials for multiple robots | empty |
 | pollInterval | Status polling interval, seconds (5–60) | 10 |
 | mapRefreshInterval | Refresh room maps, seconds (60–3600) | 300 |
-| cleaningMode | Default cleaning mode: normal or eco | normal |
+| cleaningMode | Default cleaning mode: `normal` (Neato Turbo) or `eco` | `normal` (Turbo) |
 
 Example platform entry:
 
@@ -65,7 +66,7 @@ Example platform entry:
       "cleaningMode": "normal"
     }
 
-The plugin refuses to start its polling loop if Matter is not enabled or the RVC device type is unavailable.
+The plugin refuses to start its polling loop if Matter is not enabled or the RVC device type is unavailable. The Matter clean-mode selector exposes **Turbo** and **Eco**. Vacuula calls Neato’s Turbo profile `NORMAL` internally, so the existing `normal` configuration value remains backward-compatible and means Turbo. Changing the mode in Apple Home selects the profile for the next cleaning run; it does not interrupt or reconfigure a run already in progress.
 
 ## Network security
 
