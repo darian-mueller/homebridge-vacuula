@@ -5,8 +5,53 @@ const GEN3 = 'neato.gen3';
 const ROBOT_STATE = { IDLE: 1, BUSY: 2, PAUSED: 3, ERROR: 4 };
 const ROBOT_ACTION = { DOCKING: 4 };
 const CLEANING_CATEGORY = { HOUSE: 2, MAP: 4 };
-const CLEANING_MODE = { ECO: 1, NORMAL: 2 };
-const NAVIGATION_MODE_NORMAL = 1;
+export const CLEANING_MODE = Object.freeze({ ECO: 1, NORMAL: 2 });
+export const NAVIGATION_MODE = Object.freeze({ NORMAL: 1, EXTRA_CARE: 2, DEEP: 3 });
+
+const MATTER_CLEAN_MODES = Object.freeze([
+  { mode: 0, label: 'Turbo', cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.NORMAL },
+  { mode: 1, label: 'Eco', cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.NORMAL },
+  { mode: 2, label: 'Turbo - Extra Care', cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.EXTRA_CARE },
+  { mode: 3, label: 'Eco - Extra Care', cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.EXTRA_CARE },
+  { mode: 4, label: 'Turbo - Deep', cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.DEEP },
+  { mode: 5, label: 'Eco - Deep', cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.DEEP },
+]);
+
+export function mapMatterCleanMode(mode) {
+  const value = Number(mode);
+  const selected = MATTER_CLEAN_MODES.find((entry) => entry.mode === value);
+  return selected ? {
+    cleaningMode: selected.cleaningMode,
+    navigationMode: selected.navigationMode,
+  } : null;
+}
+
+export function supportsDeepNavigation(robot, state) {
+  const descriptor = [robot?.model, robot?.name, state?.meta?.modelName].filter(Boolean).join(' ');
+  return /botvacd7connected|d7connected|\bd7\b/i.test(descriptor);
+}
+
+export function getMatterCleanModes(supportsDeep = true) {
+  return MATTER_CLEAN_MODES
+    .filter(({ navigationMode }) => supportsDeep || navigationMode !== NAVIGATION_MODE.DEEP)
+    .map(({ mode, label, cleaningMode }) => ({
+      label,
+      mode,
+      modeTags: [
+        { value: 16385 }, // Vacuum
+        ...(cleaningMode === CLEANING_MODE.ECO ? [{ value: 4 }] : []), // LowEnergy
+      ],
+    }));
+}
+
+export function createStartCleaningParams(category, cleaningMode, navigationMode, zone = null) {
+  const params = { category, mode: cleaningMode, navigationMode };
+  if (zone) {
+    params.mapId = zone.mapId;
+    params.boundaryId = zone.zoneId;
+  }
+  return params;
+}
 
 export const OPERATIONAL = Object.freeze({
   STOPPED: 0, RUNNING: 1, PAUSED: 2, ERROR: 3,
@@ -276,11 +321,8 @@ class VacuulaMatterPlatform {
         currentMode: 0,
       },
       rvcCleanMode: {
-        supportedModes: [
-          { label: 'Vacuum', mode: 0, modeTags: [{ value: 16385 }] },
-          { label: 'Eco vacuum', mode: 1, modeTags: [{ value: 16385 }, { value: 4 }] },
-        ],
-        currentMode: context.cleaningMode === CLEANING_MODE.ECO ? 1 : 0,
+        supportedModes: getMatterCleanModes(context.supportsDeepNavigation),
+        currentMode: context.matterCleanMode ?? (context.cleaningMode === CLEANING_MODE.ECO ? 1 : 0),
       },
       rvcOperationalState: {
         // Matter only permits OperationalStateLabel for manufacturer-specific IDs
@@ -316,6 +358,7 @@ class VacuulaMatterPlatform {
   async registerRobot(context, robot, state) {
     const { serial } = context;
     const name = cleanLabel(robot.name, 'Neato Botvac D7');
+    context.supportsDeepNavigation = supportsDeepNavigation(robot, state);
     context.uuid = this.matter.uuid.generate('vacuula-matter:' + serial);
     const accessory = {
       UUID: context.uuid,
@@ -331,7 +374,7 @@ class VacuulaMatterPlatform {
         rvcRunMode: {
           changeToMode: async (request) => {
             const newMode = Number(request?.newMode);
-            if (newMode === 1) await this.startHouseCleaning(serial, context.cleaningMode);
+            if (newMode === 1) await this.startHouseCleaning(serial, context.cleaningMode, context.navigationMode);
             else if (newMode === 0) await this.sendCommand(serial, { cmd: 'sendToBase' });
             else throw new Error('Unsupported RVC run mode: ' + newMode);
           },
@@ -339,10 +382,14 @@ class VacuulaMatterPlatform {
         rvcCleanMode: {
           changeToMode: async (request) => {
             const newMode = Number(request?.newMode);
-            if (newMode !== 0 && newMode !== 1) {
+            const selectedMode = mapMatterCleanMode(newMode);
+            if (selectedMode === null) {
               throw new Error('Unsupported RVC clean mode: ' + newMode);
             }
-            context.cleaningMode = newMode === 1 ? CLEANING_MODE.ECO : CLEANING_MODE.NORMAL;
+            // Both parameters are passed to Vacuula when the next cleaning run starts.
+            context.cleaningMode = selectedMode.cleaningMode;
+            context.navigationMode = selectedMode.navigationMode;
+            context.matterCleanMode = newMode;
             await this.matter.updateAccessoryState(context.uuid, this.matter.clusterNames.RvcCleanMode, {
               currentMode: newMode,
             });
@@ -357,7 +404,7 @@ class VacuulaMatterPlatform {
           selectAreas: async (request) => {
             const areaIds = Array.isArray(request?.newAreas) ? request.newAreas : [];
             if (areaIds.length === 0) {
-              await this.startHouseCleaning(serial, context.cleaningMode);
+              await this.startHouseCleaning(serial, context.cleaningMode, context.navigationMode);
               return;
             }
             if (areaIds.length !== 1) {
@@ -367,13 +414,12 @@ class VacuulaMatterPlatform {
             if (!zone) throw new Error('The selected room is no longer available. Wait for map refresh and try again.');
             await this.sendCommand(serial, {
               cmd: 'startCleaning',
-              params: {
-                category: CLEANING_CATEGORY.MAP,
-                mode: context.cleaningMode,
-                navigationMode: NAVIGATION_MODE_NORMAL,
-                mapId: zone.mapId,
-                boundaryId: zone.zoneId,
-              },
+              params: createStartCleaningParams(
+                CLEANING_CATEGORY.MAP,
+                context.cleaningMode,
+                context.navigationMode ?? NAVIGATION_MODE.NORMAL,
+                zone,
+              ),
             });
           },
         },
@@ -385,14 +431,10 @@ class VacuulaMatterPlatform {
     this.log.info('Registered %s (%s) as a Matter robotic vacuum cleaner.', name, serial);
   }
 
-  async startHouseCleaning(serial, cleaningMode = this.cleaningMode) {
+  async startHouseCleaning(serial, cleaningMode = this.cleaningMode, navigationMode = NAVIGATION_MODE.NORMAL) {
     await this.sendCommand(serial, {
       cmd: 'startCleaning',
-      params: {
-        category: CLEANING_CATEGORY.HOUSE,
-        mode: cleaningMode,
-        navigationMode: NAVIGATION_MODE_NORMAL,
-      },
+      params: createStartCleaningParams(CLEANING_CATEGORY.HOUSE, cleaningMode, navigationMode),
     });
   }
 
@@ -449,6 +491,8 @@ class VacuulaMatterPlatform {
             accessory: null,
             zoneLookup: new Map(),
             cleaningMode: this.cleaningMode,
+            navigationMode: NAVIGATION_MODE.NORMAL,
+            matterCleanMode: this.cleaningMode === CLEANING_MODE.ECO ? 1 : 0,
             lastMapRefresh: 0,
             lastOfflineLog: 0,
           };

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, mapBatteryState, mapRobotState,
+  CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, createStartCleaningParams, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState, supportsDeepNavigation,
   normalizeRobotList, stableMatterId, unwrapPayload,
 } from '../index.js';
 
@@ -109,4 +109,70 @@ test('multi-robot discovery returns every connected Gen3 robot and supports an a
   assert.deepEqual(chooseRobots(robots).map(([serial]) => serial), ['d7a', 'd7b']);
   assert.deepEqual(chooseRobots(robots, ['d7b']).map(([serial]) => serial), ['d7b']);
   assert.deepEqual(chooseRobots(robots, ['missing']), []);
+});
+
+test('Matter clean modes map all six Neato D7 cleaning/navigation combinations', () => {
+  const expected = [
+    { mode: 0, cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.NORMAL },
+    { mode: 1, cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.NORMAL },
+    { mode: 2, cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.EXTRA_CARE },
+    { mode: 3, cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.EXTRA_CARE },
+    { mode: 4, cleaningMode: CLEANING_MODE.NORMAL, navigationMode: NAVIGATION_MODE.DEEP },
+    { mode: 5, cleaningMode: CLEANING_MODE.ECO, navigationMode: NAVIGATION_MODE.DEEP },
+  ];
+
+  for (const item of expected) {
+    assert.deepEqual(mapMatterCleanMode(item.mode), {
+      cleaningMode: item.cleaningMode,
+      navigationMode: item.navigationMode,
+    });
+  }
+  assert.equal(mapMatterCleanMode(6), null);
+  assert.equal(mapMatterCleanMode(-1), null);
+});
+
+test('Matter exposes six correctly tagged D7 cleaning modes', () => {
+  const modes = getMatterCleanModes();
+  assert.equal(modes.length, 6);
+  assert.deepEqual(modes.map(({ label }) => label), [
+    'Turbo', 'Eco', 'Turbo - Extra Care', 'Eco - Extra Care', 'Turbo - Deep', 'Eco - Deep',
+  ]);
+  for (const mode of modes) {
+    assert.ok(mode.modeTags.some((tag) => tag.value === 16385), 'every mode must include Vacuum tag');
+  }
+  assert.ok(modes[1].modeTags.some((tag) => tag.value === 4), 'Eco must include LowEnergy tag');
+  assert.ok(modes.every((mode) => !mode.modeTags.some((tag) => tag.value === 16384)), 'navigation mode is not the Matter DeepClean tag');
+});
+
+test('whole-home and room commands preserve all six cleaning/navigation combinations', () => {
+  const cases = [
+    [CLEANING_MODE.NORMAL, NAVIGATION_MODE.NORMAL],
+    [CLEANING_MODE.ECO, NAVIGATION_MODE.NORMAL],
+    [CLEANING_MODE.NORMAL, NAVIGATION_MODE.EXTRA_CARE],
+    [CLEANING_MODE.ECO, NAVIGATION_MODE.EXTRA_CARE],
+    [CLEANING_MODE.NORMAL, NAVIGATION_MODE.DEEP],
+    [CLEANING_MODE.ECO, NAVIGATION_MODE.DEEP],
+  ];
+
+  for (const [mode, navigationMode] of cases) {
+    assert.deepEqual(
+      createStartCleaningParams(2, mode, navigationMode),
+      { category: 2, mode, navigationMode },
+    );
+    assert.deepEqual(
+      createStartCleaningParams(4, mode, navigationMode, { mapId: 123, zoneId: 456 }),
+      { category: 4, mode, navigationMode, mapId: 123, boundaryId: 456 },
+    );
+  }
+});
+
+test('Deep navigation is exposed only for identified D7 models', () => {
+  assert.equal(supportsDeepNavigation({}, { meta: { modelName: 'BotVacD7Connected' } }), true);
+  assert.equal(supportsDeepNavigation({ model: 'BotVacD7Connected' }), true);
+  assert.equal(supportsDeepNavigation({ model: 'Neato Botvac D7 Connected' }), true);
+  assert.equal(supportsDeepNavigation({ name: 'D7 upstairs' }), true);
+  assert.equal(supportsDeepNavigation({ model: 'Botvac D5 Connected' }), false);
+  assert.equal(supportsDeepNavigation({ model: 'Neato Gen3' }), false);
+  assert.equal(getMatterCleanModes(false).length, 4);
+  assert.equal(getMatterCleanModes(true).length, 6);
 });
