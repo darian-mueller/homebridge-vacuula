@@ -28,7 +28,7 @@ export function mapMatterCleanMode(mode) {
 
 export function supportsDeepNavigation(robot) {
   const descriptor = [robot?.model, robot?.name].filter(Boolean).join(' ');
-  return /\bd7\b/i.test(descriptor);
+  return /botvacd7connected|d7connected|\bd7\b/i.test(descriptor);
 }
 
 export function getMatterCleanModes(supportsDeep = true) {
