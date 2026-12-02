@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, mapBatteryState, mapRobotState,
+  CLEANING_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, mapBatteryState, mapMatterCleanMode, mapRobotState, mapVacuulaCleanMode,
   normalizeRobotList, stableMatterId, unwrapPayload,
 } from '../index.js';
 
@@ -109,4 +109,14 @@ test('multi-robot discovery returns every connected Gen3 robot and supports an a
   assert.deepEqual(chooseRobots(robots).map(([serial]) => serial), ['d7a', 'd7b']);
   assert.deepEqual(chooseRobots(robots, ['d7b']).map(([serial]) => serial), ['d7b']);
   assert.deepEqual(chooseRobots(robots, ['missing']), []);
+});
+
+test('Matter clean modes map to Neato D7 Eco and Turbo profiles', () => {
+  // Matter mode IDs are local to the accessory; Vacuula uses its Gen3 enum.
+  assert.equal(mapMatterCleanMode(0), CLEANING_MODE.NORMAL); // Turbo
+  assert.equal(mapMatterCleanMode(1), CLEANING_MODE.ECO);
+  assert.equal(mapMatterCleanMode(2), null);
+  assert.equal(mapVacuulaCleanMode(CLEANING_MODE.NORMAL), 0);
+  assert.equal(mapVacuulaCleanMode(CLEANING_MODE.ECO), 1);
+  assert.equal(mapVacuulaCleanMode(0), null);
 });
