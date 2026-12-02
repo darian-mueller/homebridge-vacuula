@@ -34,7 +34,7 @@ export function supportsDeepNavigation(robot, state) {
 export function getMatterCleanModes(supportsDeep = true) {
   return MATTER_CLEAN_MODES
     .filter(({ navigationMode }) => supportsDeep || navigationMode !== NAVIGATION_MODE.DEEP)
-    .map(({ mode, label, cleaningMode, navigationMode }) => ({
+    .map(({ mode, label, cleaningMode }) => ({
       label,
       mode,
       modeTags: [
