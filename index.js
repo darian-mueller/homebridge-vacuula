@@ -26,16 +26,23 @@ export function mapMatterCleanMode(mode) {
   } : null;
 }
 
-export function getMatterCleanModes() {
-  return MATTER_CLEAN_MODES.map(({ mode, label, cleaningMode, navigationMode }) => ({
-    label,
-    mode,
-    modeTags: [
-      { value: 16385 }, // Vacuum
-      ...(cleaningMode === CLEANING_MODE.ECO ? [{ value: 4 }] : []), // LowEnergy
-      ...(navigationMode === NAVIGATION_MODE.DEEP ? [{ value: 16384 }] : []), // DeepClean
-    ],
-  }));
+export function supportsDeepNavigation(robot) {
+  const descriptor = [robot?.model, robot?.name].filter(Boolean).join(' ');
+  return /\\bd7\\b/i.test(descriptor);
+}
+
+export function getMatterCleanModes(supportsDeep = true) {
+  return MATTER_CLEAN_MODES
+    .filter(({ navigationMode }) => supportsDeep || navigationMode !== NAVIGATION_MODE.DEEP)
+    .map(({ mode, label, cleaningMode, navigationMode }) => ({
+      label,
+      mode,
+      modeTags: [
+        { value: 16385 }, // Vacuum
+        ...(cleaningMode === CLEANING_MODE.ECO ? [{ value: 4 }] : []), // LowEnergy
+        ...(navigationMode === NAVIGATION_MODE.DEEP ? [{ value: 16384 }] : []), // DeepClean
+      ],
+    }));
 }
 
 export function createStartCleaningParams(category, cleaningMode, navigationMode, zone = null) {
@@ -315,7 +322,7 @@ class VacuulaMatterPlatform {
         currentMode: 0,
       },
       rvcCleanMode: {
-        supportedModes: getMatterCleanModes(),
+        supportedModes: getMatterCleanModes(context.supportsDeepNavigation),
         currentMode: context.matterCleanMode ?? (context.cleaningMode === CLEANING_MODE.ECO ? 1 : 0),
       },
       rvcOperationalState: {
@@ -352,6 +359,7 @@ class VacuulaMatterPlatform {
   async registerRobot(context, robot, state) {
     const { serial } = context;
     const name = cleanLabel(robot.name, 'Neato Botvac D7');
+    context.supportsDeepNavigation = supportsDeepNavigation(robot);
     context.uuid = this.matter.uuid.generate('vacuula-matter:' + serial);
     const accessory = {
       UUID: context.uuid,
