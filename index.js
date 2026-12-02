@@ -26,8 +26,8 @@ export function mapMatterCleanMode(mode) {
   } : null;
 }
 
-export function supportsDeepNavigation(robot) {
-  const descriptor = [robot?.model, robot?.name].filter(Boolean).join(' ');
+export function supportsDeepNavigation(robot, state) {
+  const descriptor = [robot?.model, robot?.name, state?.meta?.modelName].filter(Boolean).join(' ');
   return /botvacd7connected|d7connected|\bd7\b/i.test(descriptor);
 }
 
@@ -359,7 +359,7 @@ class VacuulaMatterPlatform {
   async registerRobot(context, robot, state) {
     const { serial } = context;
     const name = cleanLabel(robot.name, 'Neato Botvac D7');
-    context.supportsDeepNavigation = supportsDeepNavigation(robot);
+    context.supportsDeepNavigation = supportsDeepNavigation(robot, state);
     context.uuid = this.matter.uuid.generate('vacuula-matter:' + serial);
     const accessory = {
       UUID: context.uuid,
