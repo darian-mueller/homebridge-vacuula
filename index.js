@@ -5,13 +5,27 @@ const GEN3 = 'neato.gen3';
 const ROBOT_STATE = { IDLE: 1, BUSY: 2, PAUSED: 3, ERROR: 4 };
 const ROBOT_ACTION = { DOCKING: 4 };
 const CLEANING_CATEGORY = { HOUSE: 2, MAP: 4 };
-const CLEANING_MODE = { ECO: 1, NORMAL: 2 };
+export const CLEANING_MODE = Object.freeze({ ECO: 1, NORMAL: 2 });
 const NAVIGATION_MODE_NORMAL = 1;
 
 export const OPERATIONAL = Object.freeze({
   STOPPED: 0, RUNNING: 1, PAUSED: 2, ERROR: 3,
   SEEKING_CHARGER: 64, CHARGING: 65, DOCKED: 66,
 });
+
+export function mapMatterCleanMode(mode) {
+  const value = Number(mode);
+  if (value === 0) return CLEANING_MODE.NORMAL; // Turbo is Vacuula's NORMAL profile.
+  if (value === 1) return CLEANING_MODE.ECO;
+  return null;
+}
+
+export function mapVacuulaCleanMode(mode) {
+  const value = Number(mode);
+  if (value === CLEANING_MODE.NORMAL) return 0; // Matter mode 0 = Turbo.
+  if (value === CLEANING_MODE.ECO) return 1; // Matter mode 1 = Eco.
+  return null;
+}
 
 export function clamp(value, min, max) {
   const number = Number(value);
@@ -277,8 +291,8 @@ class VacuulaMatterPlatform {
       },
       rvcCleanMode: {
         supportedModes: [
-          { label: 'Vacuum', mode: 0, modeTags: [{ value: 16385 }] },
-          { label: 'Eco vacuum', mode: 1, modeTags: [{ value: 16385 }, { value: 4 }] },
+          { label: 'Turbo', mode: 0, modeTags: [{ value: 16385 }] },
+          { label: 'Eco', mode: 1, modeTags: [{ value: 16385 }, { value: 4 }] },
         ],
         currentMode: context.cleaningMode === CLEANING_MODE.ECO ? 1 : 0,
       },
@@ -339,10 +353,13 @@ class VacuulaMatterPlatform {
         rvcCleanMode: {
           changeToMode: async (request) => {
             const newMode = Number(request?.newMode);
-            if (newMode !== 0 && newMode !== 1) {
+            const cleaningMode = mapMatterCleanMode(newMode);
+            if (cleaningMode === null) {
               throw new Error('Unsupported RVC clean mode: ' + newMode);
             }
-            context.cleaningMode = newMode === 1 ? CLEANING_MODE.ECO : CLEANING_MODE.NORMAL;
+            // Neato's API accepts the cleaning profile as part of startCleaning.
+            // Changing the Matter mode therefore selects the profile for the next run.
+            context.cleaningMode = cleaningMode;
             await this.matter.updateAccessoryState(context.uuid, this.matter.clusterNames.RvcCleanMode, {
               currentMode: newMode,
             });
