@@ -48,13 +48,14 @@
       },
       "cleaningMode": {
         "title": "Default cleaning mode",
+        "description": "Neato D7 profiles: normal maps to Turbo; eco maps to Eco.",
         "type": "string",
         "enum": [
           "normal",
           "eco"
         ],
         "options": {
-          "normal": "Normal",
+          "normal": "Turbo (normal)",
           "eco": "Eco"
         },
         "default": "normal"
