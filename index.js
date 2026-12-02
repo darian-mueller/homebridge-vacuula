@@ -44,6 +44,13 @@ export function getMatterCleanModes(supportsDeep = true) {
     }));
 }
 
+export function createMatterCleanModeState(supportsDeep = true, currentMode = 0) {
+  return {
+    supportedModes: getMatterCleanModes(supportsDeep),
+    currentMode,
+  };
+}
+
 export function createStartCleaningParams(category, cleaningMode, navigationMode, zone = null) {
   const params = { category, mode: cleaningMode, navigationMode };
   if (zone) {
@@ -428,6 +435,19 @@ class VacuulaMatterPlatform {
 
     await this.matter.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
     context.accessory = accessory;
+
+    // Homebridge preserves cached Matter cluster state for restored accessories.
+    // The clusters passed to registerPlatformAccessories() only initialize new
+    // accessories, so explicitly publish the current supported clean-mode list
+    // after every registration (including after a Homebridge restart).
+    await this.matter.updateAccessoryState(
+      context.uuid,
+      this.matter.clusterNames.RvcCleanMode,
+      createMatterCleanModeState(
+        context.supportsDeepNavigation,
+        context.matterCleanMode ?? (context.cleaningMode === CLEANING_MODE.ECO ? 1 : 0),
+      ),
+    );
     this.log.info('Registered %s (%s) as a Matter robotic vacuum cleaner.', name, serial);
   }
 

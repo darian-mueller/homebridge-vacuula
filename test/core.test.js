@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, createStartCleaningParams, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState, supportsDeepNavigation,
+  CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, createMatterCleanModeState, createStartCleaningParams, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState, supportsDeepNavigation,
   normalizeRobotList, stableMatterId, unwrapPayload,
 } from '../index.js';
 
@@ -129,6 +129,17 @@ test('Matter clean modes map all six Neato D7 cleaning/navigation combinations',
   }
   assert.equal(mapMatterCleanMode(6), null);
   assert.equal(mapMatterCleanMode(-1), null);
+});
+
+test('Matter clean-mode state can refresh a restored accessory with the complete mode list', () => {
+  const state = createMatterCleanModeState(true, 0);
+  assert.equal(state.currentMode, 0);
+  assert.equal(state.supportedModes.length, 6);
+  assert.deepEqual(state.supportedModes, getMatterCleanModes(true));
+
+  const nonD7State = createMatterCleanModeState(false, 1);
+  assert.equal(nonD7State.currentMode, 1);
+  assert.equal(nonD7State.supportedModes.length, 4);
 });
 
 test('Matter exposes six correctly tagged D7 cleaning modes', () => {
