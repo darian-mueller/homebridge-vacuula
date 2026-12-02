@@ -38,6 +38,15 @@ export function getMatterCleanModes() {
   }));
 }
 
+export function createStartCleaningParams(category, cleaningMode, navigationMode, zone = null) {
+  const params = { category, mode: cleaningMode, navigationMode };
+  if (zone) {
+    params.mapId = zone.mapId;
+    params.boundaryId = zone.zoneId;
+  }
+  return params;
+}
+
 export const OPERATIONAL = Object.freeze({
   STOPPED: 0, RUNNING: 1, PAUSED: 2, ERROR: 3,
   SEEKING_CHARGER: 64, CHARGING: 65, DOCKED: 66,
@@ -398,13 +407,12 @@ class VacuulaMatterPlatform {
             if (!zone) throw new Error('The selected room is no longer available. Wait for map refresh and try again.');
             await this.sendCommand(serial, {
               cmd: 'startCleaning',
-              params: {
-                category: CLEANING_CATEGORY.MAP,
-                mode: context.cleaningMode,
-                navigationMode: context.navigationMode ?? NAVIGATION_MODE.NORMAL,
-                mapId: zone.mapId,
-                boundaryId: zone.zoneId,
-              },
+              params: createStartCleaningParams(
+                CLEANING_CATEGORY.MAP,
+                context.cleaningMode,
+                context.navigationMode ?? NAVIGATION_MODE.NORMAL,
+                zone,
+              ),
             });
           },
         },
@@ -419,11 +427,7 @@ class VacuulaMatterPlatform {
   async startHouseCleaning(serial, cleaningMode = this.cleaningMode, navigationMode = NAVIGATION_MODE.NORMAL) {
     await this.sendCommand(serial, {
       cmd: 'startCleaning',
-      params: {
-        category: CLEANING_CATEGORY.HOUSE,
-        mode: cleaningMode,
-        navigationMode,
-      },
+      params: createStartCleaningParams(CLEANING_CATEGORY.HOUSE, cleaningMode, navigationMode),
     });
   }
 
