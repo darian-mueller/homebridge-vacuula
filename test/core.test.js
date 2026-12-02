@@ -141,8 +141,7 @@ test('Matter exposes six correctly tagged D7 cleaning modes', () => {
     assert.ok(mode.modeTags.some((tag) => tag.value === 16385), 'every mode must include Vacuum tag');
   }
   assert.ok(modes[1].modeTags.some((tag) => tag.value === 4), 'Eco must include LowEnergy tag');
-  assert.ok(modes[4].modeTags.some((tag) => tag.value === 16384), 'Deep must include DeepClean tag');
-  assert.ok(!modes[2].modeTags.some((tag) => tag.value === 16384), 'Extra Care is not DeepClean');
+  assert.ok(modes.every((mode) => !mode.modeTags.some((tag) => tag.value === 16384)), 'navigation mode is not the Matter DeepClean tag');
 });
 
 test('whole-home and room commands preserve all six cleaning/navigation combinations', () => {
