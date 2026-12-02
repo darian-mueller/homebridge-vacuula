@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, createStartCleaningParams, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState,
+  CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, createStartCleaningParams, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState, supportsDeepNavigation,
   normalizeRobotList, stableMatterId, unwrapPayload,
 } from '../index.js';
 
@@ -165,4 +165,13 @@ test('whole-home and room commands preserve all six cleaning/navigation combinat
       { category: 4, mode, navigationMode, mapId: 123, boundaryId: 456 },
     );
   }
+});
+
+test('Deep navigation is exposed only for identified D7 models', () => {
+  assert.equal(supportsDeepNavigation({ model: 'Neato Botvac D7 Connected' }), true);
+  assert.equal(supportsDeepNavigation({ name: 'D7 upstairs' }), true);
+  assert.equal(supportsDeepNavigation({ model: 'Botvac D5 Connected' }), false);
+  assert.equal(supportsDeepNavigation({ model: 'Neato Gen3' }), false);
+  assert.equal(getMatterCleanModes(false).length, 4);
+  assert.equal(getMatterCleanModes(true).length, 6);
 });
