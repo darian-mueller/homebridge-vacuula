@@ -168,6 +168,7 @@ test('whole-home and room commands preserve all six cleaning/navigation combinat
 });
 
 test('Deep navigation is exposed only for identified D7 models', () => {
+  assert.equal(supportsDeepNavigation({ model: 'BotVacD7Connected' }), true);
   assert.equal(supportsDeepNavigation({ model: 'Neato Botvac D7 Connected' }), true);
   assert.equal(supportsDeepNavigation({ name: 'D7 upstairs' }), true);
   assert.equal(supportsDeepNavigation({ model: 'Botvac D5 Connected' }), false);
