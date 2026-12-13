@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, createMatterCleanModeState, createStartCleaningParams, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState, supportsDeepNavigation,
-  normalizeRobotList, stableMatterId, unwrapPayload,
+  normalizeRobotList, stableMatterId, unwrapPayload, isActivelyCleaning, isRobotDocking, hasDustbinMissingError,
 } from '../index.js';
 
 test('stableMatterId is deterministic and returns a non-zero uint32', () => {
@@ -186,4 +186,16 @@ test('Deep navigation is exposed only for identified D7 models', () => {
   assert.equal(supportsDeepNavigation({ model: 'Neato Gen3' }), false);
   assert.equal(getMatterCleanModes(false).length, 4);
   assert.equal(getMatterCleanModes(true).length, 6);
+});
+
+test('automatic-emptying state helpers distinguish cleaning, docking and missing dustbin', () => {
+  assert.equal(isActivelyCleaning({ state: 2, action: 1 }), true);
+  assert.equal(isActivelyCleaning({ state: 2, action: 11 }), true);
+  assert.equal(isActivelyCleaning({ state: 2, action: 4 }), false);
+  assert.equal(isActivelyCleaning({ state: 3, action: 1 }), false);
+  assert.equal(isRobotDocking({ state: 2, action: 4 }), true);
+  assert.equal(isRobotDocking({ state: 2, action: 1 }), false);
+  assert.equal(hasDustbinMissingError({ error: 'dustbin_missing' }), true);
+  assert.equal(hasDustbinMissingError({ alert: 'dustbin_full' }), false);
+  assert.equal(hasDustbinMissingError({ error: undefined }), false);
 });

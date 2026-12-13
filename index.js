@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+
 const PLUGIN_NAME = 'homebridge-vacuula-matter';
 const PLATFORM_NAME = 'VacuulaMatter';
 const GEN3 = 'neato.gen3';
@@ -131,6 +134,22 @@ export function createOperationalStateList() {
   return [0, 1, 2, 3, 64, 65, 66].map((operationalStateId) => ({ operationalStateId }));
 }
 
+export function isActivelyCleaning(payload) {
+  const state = unwrapPayload(payload);
+  if (!state || Number(state.state) !== ROBOT_STATE.BUSY) return false;
+  return [1, 2, 3, 11].includes(Number(state.action));
+}
+
+export function isRobotDocking(payload) {
+  const state = unwrapPayload(payload);
+  return Boolean(state && Number(state.action) === ROBOT_ACTION.DOCKING);
+}
+
+export function hasDustbinMissingError(payload) {
+  const state = unwrapPayload(payload);
+  return Boolean(state && state.error === 'dustbin_missing');
+}
+
 export function mapRobotState(payload) {
   const state = unwrapPayload(payload);
   if (!state || typeof state !== 'object') return OPERATIONAL.STOPPED;
@@ -177,6 +196,27 @@ class VacuulaMatterPlatform {
     this.mapRefreshInterval = clamp(this.config.mapRefreshInterval ?? 300, 60, 3600) * 1000;
     this.cleaningMode = this.config.cleaningMode === 'eco' ? CLEANING_MODE.ECO : CLEANING_MODE.NORMAL;
 
+    this.robotSettings = new Map(
+      (Array.isArray(this.config.robotSettings) ? this.config.robotSettings : [])
+        .filter((entry) => entry && typeof entry.serial === 'string' && entry.serial.trim())
+        .map((entry) => [entry.serial.trim(), {
+          enabled: entry.automaticEmptyingEnabled === true,
+          thresholdMinutes: clamp(entry.thresholdMinutes ?? 60, 1, 1440),
+          zoneName: String(entry.zoneName || '').trim(),
+        }]),
+    );
+    this.robotSerials = Array.from(new Set([
+      ...this.robotSerials,
+      ...this.robotSettings.keys(),
+    ]));
+
+    this.storageDirectory = this.api.user?.storagePath?.() || process.cwd();
+    this.persistenceFile = path.join(this.storageDirectory, 'vacuula-matter-state.json');
+    this.testRequestDirectory = this.storageDirectory;
+    this.persistedRobotState = {};
+    this.stateLoaded = false;
+    this.lastPersistAt = 0;
+
     this.robots = new Map();
     this.timer = null;
     this.stopped = false;
@@ -198,13 +238,16 @@ class VacuulaMatterPlatform {
 
     this.log.info('Vacuula Matter platform initialized. Vacuula endpoint: %s', this.baseUrl);
     this.api.on('didFinishLaunching', () => {
-      this.poll().catch((error) => this.log.error('Initial Vacuula poll failed: %s', error.message));
+      this.loadPersistentState()
+        .then(() => this.poll())
+        .catch((error) => this.log.error('Initial Vacuula poll failed: %s', error.message));
       this.scheduleNext();
     });
     this.api.on('shutdown', () => {
       this.stopped = true;
       if (this.timer) clearTimeout(this.timer);
       this.timer = null;
+      this.savePersistentState(true).catch((error) => this.log.warn('Could not save Neato state on shutdown: %s', error.message));
     });
   }
 
@@ -218,7 +261,7 @@ class VacuulaMatterPlatform {
       } finally {
         this.scheduleNext();
       }
-    }, this.pollInterval);
+    }, this.hasActiveEmptying() ? Math.min(this.pollInterval, 2000) : this.pollInterval);
   }
 
   async request(path, options = {}) {
@@ -294,7 +337,7 @@ class VacuulaMatterPlatform {
       }
       for (const zone of usableZones) {
         const areaId = stableMatterId('area:' + mapKey + ':' + zone.id);
-        const areaName = cleanLabel(zone.name, 'Room');
+        const areaName = String(zone.name || 'Room').trim().replace(/\s+/g, ' ');
         supportedAreas.push({
           areaId,
           mapId: matterMapId,
@@ -485,10 +528,265 @@ class VacuulaMatterPlatform {
     }
   }
 
+
+  hasActiveEmptying() {
+    return Array.from(this.robots.values()).some((context) =>
+      context.emptyingState && context.emptyingState !== 'idle'
+    );
+  }
+
+  getEmptyingSettings(serial) {
+    return this.robotSettings.get(serial) || {
+      enabled: false,
+      thresholdMinutes: 60,
+      zoneName: '',
+    };
+  }
+
+  testRequestPath(serial) {
+    return path.join(this.testRequestDirectory, 'vacuula-matter-test-' + encodeURIComponent(serial) + '.json');
+  }
+
+  async loadPersistentState() {
+    if (this.stateLoaded) return;
+    try {
+      const content = await readFile(this.persistenceFile, 'utf8');
+      const parsed = JSON.parse(content);
+      this.persistedRobotState = parsed && typeof parsed === 'object' && parsed.robots && typeof parsed.robots === 'object'
+        ? parsed.robots
+        : {};
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        this.log.warn('Could not load persisted Neato cleaning times: %s', error.message);
+      }
+      this.persistedRobotState = {};
+    }
+    this.stateLoaded = true;
+  }
+
+  async savePersistentState(force = false) {
+    if (!this.stateLoaded) return;
+    if (!force && Date.now() - this.lastPersistAt < 15000) return;
+    const snapshot = { version: 1, robots: {} };
+    for (const [serial, context] of this.robots) {
+      snapshot.robots[serial] = {
+        cleaningSeconds: Math.max(0, Number(context.cleaningSeconds) || 0),
+        emptyingRequired: Boolean(context.emptyingRequired),
+        emptyingState: context.emptyingState || 'idle',
+        emptyingIsTest: Boolean(context.emptyingIsTest),
+      };
+    }
+    await mkdir(this.storageDirectory, { recursive: true });
+    const temporaryFile = this.persistenceFile + '.tmp';
+    await writeFile(temporaryFile, JSON.stringify(snapshot, null, 2), 'utf8');
+    await rename(temporaryFile, this.persistenceFile);
+    this.persistedRobotState = snapshot.robots;
+    this.lastPersistAt = Date.now();
+  }
+
+  async consumeTestRequest(context) {
+    const file = this.testRequestPath(context.serial);
+    let request;
+    try {
+      request = JSON.parse(await readFile(file, 'utf8'));
+      await unlink(file);
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        this.log.warn('Could not read automatic-emptying test request for %s: %s', context.serial, error.message);
+      }
+      return;
+    }
+
+    if (Date.now() - Number(request.createdAt || 0) > 10 * 60 * 1000) {
+      this.log.warn('Ignoring expired automatic-emptying test request for %s.', context.serial);
+      return;
+    }
+    if (context.emptyingState !== 'idle') {
+      this.log.warn('Ignoring test request for %s because an emptying cycle is already active.', context.serial);
+      return;
+    }
+
+    context.emptyingRequired = true;
+    context.emptyingIsTest = true;
+    context.emptyingState = 'pending';
+    context.lastEmptyingStartAttempt = 0;
+    this.log.info('Manual automatic-emptying test requested for Neato %s.', context.serial);
+    await this.savePersistentState(true);
+  }
+
+  async startEmptyingZone(context, state) {
+    const settings = this.getEmptyingSettings(context.serial);
+    if (!settings.zoneName) {
+      throw new Error('No Vacuula zone name is configured for this robot.');
+    }
+
+    await this.refreshAreas(context);
+    const matches = Array.from(context.zoneLookup.values()).filter((zone) =>
+      zone.name.trim().toLocaleLowerCase() === settings.zoneName.toLocaleLowerCase()
+    );
+    if (matches.length === 0) {
+      throw new Error('Vacuula zone "' + settings.zoneName + '" was not found on any map.');
+    }
+    if (matches.length > 1) {
+      throw new Error('Vacuula zone name "' + settings.zoneName + '" is ambiguous. Use a unique zone name.');
+    }
+
+    const zone = matches[0];
+    const response = await this.sendCommand(context.serial, {
+      cmd: 'startCleaning',
+      params: createStartCleaningParams(
+        CLEANING_CATEGORY.MAP,
+        context.cleaningMode,
+        context.navigationMode ?? NAVIGATION_MODE.NORMAL,
+        zone,
+      ),
+    });
+    if (response?.result && response.result !== 'ok') {
+      throw new Error('Vacuula rejected the zone-cleaning command: ' + response.result);
+    }
+
+    context.emptyingState = 'going_to_zone';
+    context.lastEmptyingStartAttempt = 0;
+    this.log.info('Neato %s started its automatic-emptying zone "%s".', context.serial, settings.zoneName);
+    await this.savePersistentState(true);
+  }
+
+  async processAutomaticEmptying(context, state) {
+    await this.consumeTestRequest(context);
+
+    const settings = this.getEmptyingSettings(context.serial);
+    const now = Date.now();
+    const cleaning = isActivelyCleaning(state);
+
+    const shouldAccumulate = settings.enabled &&
+      (context.emptyingState === 'idle' ||
+       (context.emptyingState === 'pending' && context.emptyingIsTest));
+    if (context.lastCleaningSampleAt && shouldAccumulate) {
+      // Include the final interval when a cleaning run ends between two polls.
+      const elapsed = Math.max(0, Math.min(now - context.lastCleaningSampleAt, this.pollInterval * 2));
+      context.cleaningSeconds += elapsed / 1000;
+    }
+    context.lastCleaningSampleAt = cleaning ? now : null;
+
+    if (settings.enabled && context.emptyingState === 'idle' &&
+        context.cleaningSeconds >= settings.thresholdMinutes * 60) {
+      context.emptyingRequired = true;
+      context.emptyingIsTest = false;
+      context.emptyingState = 'pending';
+      this.log.info(
+        'Neato %s reached its automatic-emptying threshold (%d minutes).',
+        context.serial,
+        settings.thresholdMinutes,
+      );
+      await this.savePersistentState(true);
+    }
+
+    if (context.emptyingState === 'idle') {
+      await this.savePersistentState();
+      return;
+    }
+
+    if (context.emptyingState === 'pending') {
+      // Do not interrupt an active clean, a manual pause, an error, or a return
+      // already in progress. Start immediately when the robot is idle/docked.
+      if (cleaning || Number(state.state) === ROBOT_STATE.PAUSED ||
+          Number(state.state) === ROBOT_STATE.ERROR || Number(state.state) === ROBOT_STATE.BUSY ||
+          isRobotDocking(state)) {
+        await this.savePersistentState();
+        return;
+      }
+
+      if (now - (context.lastEmptyingStartAttempt || 0) < 60000) return;
+      context.lastEmptyingStartAttempt = now;
+      try {
+        await this.startEmptyingZone(context, state);
+      } catch (error) {
+        this.log.warn('Could not start automatic-emptying zone for Neato %s: %s', context.serial, error.message);
+      }
+      await this.savePersistentState(true);
+      return;
+    }
+
+    if (context.emptyingState === 'going_to_zone' && isRobotDocking(state)) {
+      const response = await this.sendCommand(context.serial, { cmd: 'pauseCleaning' });
+      if (response?.result && response.result !== 'ok') {
+        this.log.warn('Vacuula did not confirm pause for Neato %s: %s', context.serial, response.result);
+        return;
+      }
+      context.emptyingState = 'waiting_for_bin';
+      this.log.info('Neato %s is returning from its emptying zone; pause command sent.', context.serial);
+
+      if (state.availableServices?.findMe) {
+        try {
+          await this.sendCommand(context.serial, { cmd: 'findMe' });
+        } catch (error) {
+          this.log.debug('Could not play Neato %s locate sound: %s', context.serial, error.message);
+        }
+      }
+      await this.savePersistentState(true);
+      return;
+    }
+
+    if (context.emptyingState === 'waiting_for_bin' && hasDustbinMissingError(state)) {
+      // The robot reports this Vacuula Gen3 state when its dustbin is removed.
+      // Resume is sent once; the robot itself blocks motion while the bin is absent.
+      // Persist the one-shot transition before sending. Even if Vacuula returns
+      // an error because the bin is still absent, do not spam repeated commands.
+      context.emptyingState = 'resume_sent';
+      await this.savePersistentState(true);
+      try {
+        const response = await this.sendCommand(context.serial, { cmd: 'resumeCleaning' });
+        if (response?.result && response.result !== 'ok') {
+          this.log.warn('Vacuula returned %s to the one-time resume command for Neato %s; waiting for the robot to continue when ready.', response.result, context.serial);
+        } else {
+          this.log.info('Neato %s reported dustbin_missing; one resume command was sent.', context.serial);
+        }
+      } catch (error) {
+        this.log.warn('The one-time resume command for Neato %s failed: %s. It will not be repeated automatically.', context.serial, error.message);
+      }
+      return;
+    }
+
+    if (context.emptyingState === 'resume_sent') {
+      if (state.error !== 'dustbin_missing' && isRobotDocking(state)) {
+        context.emptyingState = 'returning_to_dock';
+        await this.savePersistentState(true);
+      }
+      if (state.error !== 'dustbin_missing' && state.details?.isDocked === true) {
+        await this.finishEmptying(context);
+        return;
+      }
+    }
+
+    if (context.emptyingState === 'returning_to_dock' && state.details?.isDocked === true) {
+      await this.finishEmptying(context);
+      return;
+    }
+
+    await this.savePersistentState();
+  }
+
+  async finishEmptying(context) {
+    const wasTest = Boolean(context.emptyingIsTest);
+    if (!wasTest) context.cleaningSeconds = 0;
+    context.emptyingRequired = false;
+    context.emptyingIsTest = false;
+    context.emptyingState = 'idle';
+    context.lastCleaningSampleAt = null;
+    context.lastEmptyingStartAttempt = 0;
+    this.log.info(
+      'Neato %s completed its automatic-emptying cycle%s.',
+      context.serial,
+      wasTest ? ' (test run; cleaning-time counter preserved)' : '',
+    );
+    await this.savePersistentState(true);
+  }
+
   async poll() {
     if (this.stopped || this.polling || !this.matter) return;
     this.polling = true;
     try {
+      await this.loadPersistentState();
       const robots = await this.getRobotList();
       const selected = chooseRobots(robots, this.robotSerials);
       if (selected.length === 0) {
@@ -515,6 +813,12 @@ class VacuulaMatterPlatform {
             matterCleanMode: this.cleaningMode === CLEANING_MODE.ECO ? 1 : 0,
             lastMapRefresh: 0,
             lastOfflineLog: 0,
+            cleaningSeconds: Math.max(0, Number(this.persistedRobotState?.[serial]?.cleaningSeconds) || 0),
+            emptyingRequired: Boolean(this.persistedRobotState?.[serial]?.emptyingRequired),
+            emptyingState: this.persistedRobotState?.[serial]?.emptyingState || 'idle',
+            emptyingIsTest: Boolean(this.persistedRobotState?.[serial]?.emptyingIsTest),
+            lastCleaningSampleAt: null,
+            lastEmptyingStartAttempt: 0,
           };
           this.robots.set(serial, context);
         }
@@ -530,7 +834,10 @@ class VacuulaMatterPlatform {
             await this.registerRobot(context, robot, state);
           }
 
-          if (state) await this.updateState(context, state);
+          if (state) {
+            await this.updateState(context, state);
+            await this.processAutomaticEmptying(context, state);
+          }
           if (Date.now() - context.lastMapRefresh >= this.mapRefreshInterval) {
             try {
               await this.refreshAreas(context);

@@ -21,4 +21,7 @@ test('Config UI schema registers the correct platform alias', () => {
   assert.equal(schema.pluginAlias, 'VacuulaMatter');
   assert.equal(schema.pluginType, 'platform');
   assert.ok(schema.schema.required.includes('baseUrl'));
+  assert.equal(schema.customUi, true);
+  assert.equal(schema.singular, true);
+  assert.equal(schema.schema.properties.robotSettings.type, 'array');
 });

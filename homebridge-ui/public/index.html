@@ -1,0 +1,91 @@
+<div class="container-fluid">
+  <div class="row">
+    <div class="col-12">
+      <h3>Vacuula Matter – Automatische Behälterentleerung</h3>
+      <p class="text-muted">Der Test löst denselben Ablauf aus wie das Überschreiten des Reinigungszeitlimits. Der Reinigungszeitzähler wird dabei nicht verändert.</p>
+      <div id="robots" class="mb-3"><div class="text-muted">Verbinde mit Vacuula …</div></div>
+      <div id="status" class="small text-muted" role="status"></div>
+    </div>
+  </div>
+</div>
+<script>
+(async () => {
+  const status = document.getElementById('status');
+  const list = document.getElementById('robots');
+  let config = {};
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+
+  try {
+    const blocks = await homebridge.getPluginConfig();
+    config = blocks.find((entry) => entry.platform === 'VacuulaMatter') || blocks[0] || {};
+    homebridge.showSchemaForm();
+    const render = async () => {
+      if (!config.baseUrl) {
+        list.innerHTML = '<div class="alert alert-warning">Bitte zuerst die Vacuula-Server-URL speichern.</div>';
+        return;
+      }
+      try {
+        const result = await homebridge.request('/robots', { baseUrl: config.baseUrl });
+        if (!result.robots?.length) {
+          list.innerHTML = '<div class="alert alert-warning">Keine verbundenen Neato-Gen3-Roboter gefunden.</div>';
+          return;
+        }
+        const configured = [
+          ...(Array.isArray(config.robotSerials) ? config.robotSerials : []),
+          ...((!Array.isArray(config.robotSerials) || config.robotSerials.length === 0) && config.robotSerial ? [config.robotSerial] : []),
+          ...(Array.isArray(config.robotSettings) ? config.robotSettings.map((entry) => entry.serial) : []),
+        ].filter(Boolean);
+        const visibleRobots = configured.length
+          ? result.robots.filter((robot) => configured.includes(robot.serial))
+          : result.robots;
+        if (!visibleRobots.length) {
+          list.innerHTML = '<div class="alert alert-warning">Für die konfigurierte Roboterauswahl ist aktuell kein Neato verbunden.</div>';
+          return;
+        }
+        list.innerHTML = visibleRobots.map((robot) => {
+          const settings = (config.robotSettings || []).find((entry) => entry.serial === robot.serial);
+          const zoneConfigured = Boolean(settings && String(settings.zoneName || '').trim());
+          return '<div class="card mb-2"><div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">' +
+            '<div><strong>' + escapeHtml(robot.name || robot.serial) + '</strong><div class="small text-muted">' + escapeHtml(robot.serial) + '</div>' +
+            (zoneConfigured ? '' : '<div class="small text-warning">Zuerst eine Entleerungszone für diese Seriennummer konfigurieren.</div>') +
+            '</div>' +
+            '<button class="btn btn-primary" type="button" data-serial="' + escapeHtml(robot.serial) + '"' +
+            (zoneConfigured ? '' : ' disabled') + '>Entleerungsablauf testen</button>' +
+            '</div></div>';
+        }).join('');
+        list.querySelectorAll('button[data-serial]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            status.textContent = 'Test für ' + button.dataset.serial + ' wird an Homebridge übergeben …';
+            try {
+              await homebridge.request('/test-emptying', { serial: button.dataset.serial });
+              homebridge.toast.success('Der Entleerungstest wurde für ' + button.dataset.serial + ' vorgemerkt.');
+              status.textContent = 'Test vorgemerkt. Der laufende Plugin-Prozess führt jetzt den normalen Entleerungsablauf aus.';
+            } catch (error) {
+              homebridge.toast.error(error.message || 'Test konnte nicht vorgemerkt werden.');
+              status.textContent = error.message || 'Fehler beim Vormerken des Tests.';
+              button.disabled = false;
+            }
+          });
+        });
+      } catch (error) {
+        list.innerHTML = '<div class="alert alert-danger">' + escapeHtml(error.message || 'Vacuula konnte nicht erreicht werden.') + '</div>';
+      }
+    };
+    await render();
+    homebridge.addEventListener('configChanged', (event) => {
+      const updated = event.data;
+      if (Array.isArray(updated)) {
+        config = updated.find((entry) => entry.platform === 'VacuulaMatter') || config;
+      } else if (updated && typeof updated === 'object') {
+        config = updated;
+      }
+      render();
+    });
+  } catch (error) {
+    list.innerHTML = '<div class="alert alert-danger">' + escapeHtml(error.message || 'Homebridge-Konfiguration konnte nicht geladen werden.') + '</div>';
+  }
+})();
+</script>
