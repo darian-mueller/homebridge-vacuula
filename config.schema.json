@@ -1,10 +1,10 @@
 {
   "pluginAlias": "VacuulaMatter",
   "pluginType": "platform",
-  "singular": "Vacuula Matter",
+  "singular": true,
   "plural": "Vacuula Matter",
-  "headerDisplay": "Connect a Neato Gen3 robot through your local Vacuula server.",
-  "footerDisplay": "Matter must be enabled for this Homebridge bridge. Keep Vacuula and Homebridge on the trusted LAN only.",
+  "headerDisplay": "Connect Neato Gen3 robots through your local Vacuula server. Configure automatic dustbin emptying individually for each robot.",
+  "footerDisplay": "Automatic emptying uses a named zone configured in Vacuula. The test button triggers the same routine as the time threshold. Matter must be enabled for this bridge.",
   "schema": {
     "type": "object",
     "properties": {
@@ -22,7 +22,9 @@
       "robotSerials": {
         "title": "Robot serial numbers (optional)",
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "uniqueItems": true,
         "default": [],
         "description": "Leave empty to automatically discover all connected Neato Gen3 robots. Add serial numbers to restrict discovery to specific robots."
@@ -59,10 +61,44 @@
           "eco": "Eco"
         },
         "default": "normal"
+      },
+      "robotSettings": {
+        "title": "Per-robot automatic emptying",
+        "type": "array",
+        "description": "Add one entry for each robot. The serial number identifies the robot; the zone name must exactly match a zone configured in Vacuula.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "title": "Robot serial number",
+              "type": "string",
+              "required": true
+            },
+            "automaticEmptyingEnabled": {
+              "title": "Enable automatic emptying",
+              "type": "boolean",
+              "default": false
+            },
+            "thresholdMinutes": {
+              "title": "Cleaning time before emptying (minutes)",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 60
+            },
+            "zoneName": {
+              "title": "Vacuula emptying zone name",
+              "type": "string",
+              "description": "Exact name of the preconfigured Vacuula zone beside the bin."
+            }
+          }
+        },
+        "default": []
       }
     },
     "required": [
       "baseUrl"
     ]
-  }
+  },
+  "customUi": true
 }
