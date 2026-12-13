@@ -91,7 +91,10 @@
               "type": "string",
               "description": "Exact name of the preconfigured Vacuula zone beside the bin."
             }
-          }
+          },
+          "required": [
+            "serial"
+          ]
         },
         "default": []
       }

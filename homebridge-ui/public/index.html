@@ -32,7 +32,19 @@
           list.innerHTML = '<div class="alert alert-warning">Keine verbundenen Neato-Gen3-Roboter gefunden.</div>';
           return;
         }
-        list.innerHTML = result.robots.map((robot) => {
+        const configured = [
+          ...(Array.isArray(config.robotSerials) ? config.robotSerials : []),
+          ...((!Array.isArray(config.robotSerials) || config.robotSerials.length === 0) && config.robotSerial ? [config.robotSerial] : []),
+          ...(Array.isArray(config.robotSettings) ? config.robotSettings.map((entry) => entry.serial) : []),
+        ].filter(Boolean);
+        const visibleRobots = configured.length
+          ? result.robots.filter((robot) => configured.includes(robot.serial))
+          : result.robots;
+        if (!visibleRobots.length) {
+          list.innerHTML = '<div class="alert alert-warning">Für die konfigurierte Roboterauswahl ist aktuell kein Neato verbunden.</div>';
+          return;
+        }
+        list.innerHTML = visibleRobots.map((robot) => {
           const settings = (config.robotSettings || []).find((entry) => entry.serial === robot.serial);
           const zoneConfigured = Boolean(settings && String(settings.zoneName || '').trim());
           return '<div class="card mb-2"><div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">' +

@@ -337,7 +337,7 @@ class VacuulaMatterPlatform {
       }
       for (const zone of usableZones) {
         const areaId = stableMatterId('area:' + mapKey + ':' + zone.id);
-        const areaName = String(zone.name || 'Room').trim().replace(/\\s+/g, ' ');
+        const areaName = String(zone.name || 'Room').trim().replace(/\s+/g, ' ');
         supportedAreas.push({
           areaId,
           mapId: matterMapId,
