@@ -12,8 +12,6 @@ A Homebridge platform plugin that exposes multiple Neato Botvac Gen3 robots conn
 - Battery percentage and operational-state reporting.
 - Room selection through Matter Service Area when Vacuula exposes enabled polygon zones.
 - Optional automatic dustbin-emptying routine with cumulative cleaning time per robot, a preconfigured Vacuula zone, dustbin-removal detection and a Homebridge Settings test button.
-- Select Neato cleaning/navigation combinations from Apple Home: Turbo or Eco with Normal or Extra Care navigation, plus Deep navigation on identified D7 models. The selection applies to the next whole-home or room cleaning run and is tracked independently for each robot during the plugin runtime.
-- No cloud account, relay or third-party npm dependency.
 
 **Gen3 limitation:** Vacuula currently documents Gen3 multi-zone cleaning as still in development. This plugin therefore accepts exactly one room per cleaning run.
 
@@ -61,27 +59,22 @@ Example platform entry:
       "cleaningMode": "normal"
     }
 
-The plugin refuses to start its polling loop if Matter is not enabled or the RVC device type is unavailable. The Matter clean-mode selector exposes **Turbo**, **Eco**, **Turbo - Extra Care** and **Eco - Extra Care** on supported Gen3 models. On identified D7 robots it additionally exposes **Turbo - Deep** and **Eco - Deep**. Vacuula calls Neato’s Turbo profile `NORMAL` internally, so the existing `normal` configuration value remains backward-compatible and means Turbo. Extra Care and Deep are navigation modes, passed separately as `navigationMode` values 2 and 3. Changing the mode in Apple Home selects the combination for the next cleaning run; it does not interrupt or reconfigure a run already in progress. The selected combination is kept separately for each robot while the plugin is running; after a Homebridge restart, the configured default is used again. The Deep navigation option is exposed only when the robot's model or name identifies it as a D7.
+The plugin refuses to start its polling loop if Matter is not enabled or the RVC device type is unavailable.
+
+Navigation modes are not showed in Apple Home.
 
 ### Automatic dustbin emptying
 
 Add an entry under **Per-robot automatic emptying** for each robot that should use the feature. Set its serial number, enable the feature, choose a cumulative cleaning-time threshold (default 60 minutes), and enter the exact name of a zone already configured in Vacuula. Zone names must resolve to exactly one enabled polygon boundary across that robot's maps.
 
-The timer accumulates actual active cleaning time across separate runs and Homebridge restarts. It does not count pauses, docking or idle time. When the threshold is reached, the plugin waits for any active cleaning run to finish (and for an in-progress return to dock to complete) before starting the configured zone. When the zone run enters Vacuula's docking action, the plugin pauses it. When Vacuula reports the Gen3 error `dustbin_missing`, the plugin sends one `resumeCleaning` command; the robot itself prevents movement until the dustbin is present again. The timer resets only after the robot is docked following the cycle.
-
 The **Test automatic emptying** button in the Homebridge Settings UI queues the same routine as if the time threshold had just been reached. It does not alter the accumulated cleaning-time counter. The test is per robot and is not exposed as an Apple Home control.
-
-Vacuula's current Gen3 state schema exposes `error: "dustbin_missing"` and `alert: "dustbin_full"`; the plugin reacts specifically to the missing-bin error, not the full-bin alert. The zone is started with the existing `startCleaning` map/boundary command. Continuing after the pause uses Vacuula's `resumeCleaning` command rather than starting a new cleaning job.
 
 ## Network security
 
 Vacuula's standard API routes do not provide authentication. Keep port 8050 on the trusted LAN: do not port-forward it, expose it through a public reverse proxy, or make it Internet-accessible. Restrict access to trusted devices where practical.
 
 ## Tests and compatibility
-
-npm test runs Node's built-in test runner. It checks syntax at import time and tests payload normalization, single- and multi-robot discovery, state mapping, battery mapping and stable Matter IDs. CI runs the tests on Node.js 22 and 24.
-
-Automated tests do not replace an end-to-end test with a live Neato D7, Vacuula server and Apple Home controller. The plugin is a development release until that real-device test is completed. Homebridge Matter is an uncertified implementation; Apple Home may show an uncertified-device warning or limit features.
+Fully testet with Neato D7, should also work with other gen3 robots.
 
 ## License
 
