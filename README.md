@@ -30,17 +30,10 @@ Homebridge 2.5.0 is required because the robotic-vacuum Matter accessory is publ
 
 ## Install
 
-The package does not need to be published to npm. It can be installed directly from GitHub using the Homebridge host's terminal.
-
-For a public repository:
+Use this command to install homebridge-vacuula to your server:
 
     npm install -g git+https://github.com/darian-mueller/homebridge-vacuula.git
 
-For a private repository, configure an SSH key on the Homebridge host and add its public key to the GitHub account/repository, then run:
-
-    npm install -g git+ssh://git@github.com/darian-mueller/homebridge-vacuula.git
-
-Do not put a personal access token into the install URL or command: it can be retained in shell history or process logs. The Homebridge host needs Git and network access to GitHub. Restart Homebridge after installation. The repository currently remains private, so the SSH method (or a locally transferred package archive) is required until its visibility is changed.
 
 ## Configure
 
