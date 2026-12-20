@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CLEANING_MODE, NAVIGATION_MODE, OPERATIONAL, chooseRobot, chooseRobots, cleanLabel, createOperationalStateList, createMatterCleanModeState, createStartCleaningParams, getMatterCleanModes, mapBatteryState, mapMatterCleanMode, mapRobotState, supportsDeepNavigation,
-  normalizeRobotList, stableMatterId, unwrapPayload, isActivelyCleaning, isRobotDocking, hasDustbinMissingError,
+  normalizeRobotList, normalizePersistentMaps, normalizeMapBoundaries, stableMatterId, unwrapPayload, isActivelyCleaning, isRobotDocking, hasDustbinMissingError,
 } from '../index.js';
 
 test('stableMatterId is deterministic and returns a non-zero uint32', () => {
@@ -48,6 +48,29 @@ test('unwrapPayload accepts direct and wrapped API payloads without discarding N
   const maps = [{ id: 'map-1' }, { id: 'map-2' }];
   assert.deepEqual(unwrapPayload({ data: maps }), maps);
   assert.deepEqual(unwrapPayload({ response: { data: maps } }), maps);
+});
+
+test('persistent map discovery only exposes enabled maps with valid IDs', () => {
+  const maps = [
+    { id: 'map-enabled', name: 'Ground floor', enabled: true },
+    { id: 'map-disabled', name: 'Old map', enabled: false },
+    { id: 'map-missing-flag', name: 'Incomplete map' },
+    { name: 'Map without ID', enabled: true },
+  ];
+  assert.deepEqual(normalizePersistentMaps(maps), [maps[0]]);
+  assert.deepEqual(normalizePersistentMaps({ data: maps }), [maps[0]]);
+  assert.deepEqual(normalizePersistentMaps({ data: { maps } }), [maps[0]]);
+});
+
+test('Gen3 map boundaries are extracted from Vacuula command response envelopes', () => {
+  const boundaries = [
+    { id: 'kitchen', name: 'Kitchen', type: 'polygon', enabled: true },
+    { id: 'hall', name: 'Hall', type: 'polygon', enabled: true },
+  ];
+  assert.deepEqual(normalizeMapBoundaries({ data: { boundaries } }), boundaries);
+  assert.deepEqual(normalizeMapBoundaries({ data: { data: { boundaries } } }), boundaries);
+  assert.deepEqual(normalizeMapBoundaries({ response: { data: { boundaries } } }), boundaries);
+  assert.deepEqual(normalizeMapBoundaries({ data: { boundaries: null } }), []);
 });
 
 test('robot discovery selects connected Gen3 and honours explicit serial', () => {
