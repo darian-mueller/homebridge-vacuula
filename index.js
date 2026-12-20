@@ -116,6 +116,23 @@ export function normalizeRobotList(payload) {
   return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
 }
 
+// Match Vacuula's Gen3 UI: only enabled persistent maps contribute rooms.
+export function normalizePersistentMaps(payload) {
+  const data = unwrapPayload(payload);
+  const maps = Array.isArray(data) ? data : Array.isArray(data?.maps) ? data.maps : [];
+  return maps.filter((map) => map && map.enabled === true &&
+    map.id !== undefined && map.id !== null);
+}
+
+// Gen3 boundaries are returned inside the robot response's data envelope.
+export function normalizeMapBoundaries(payload) {
+  const data = unwrapPayload(payload);
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.boundaries)) return data.boundaries;
+  if (Array.isArray(data?.data?.boundaries)) return data.data.boundaries;
+  return [];
+}
+
 export function chooseRobot(robots, serial = '') {
   const entries = Object.entries(normalizeRobotList(robots))
     .filter(([, robot]) => robot && robot.type === GEN3);
@@ -296,10 +313,9 @@ class VacuulaMatterPlatform {
   }
 
   async getMaps(serial) {
-    const payload = unwrapPayload(await this.request('/robot/' + encodeURIComponent(serial) + '/maps'));
-    if (Array.isArray(payload)) return payload;
-    if (Array.isArray(payload?.maps)) return payload.maps;
-    return [];
+    return normalizePersistentMaps(
+      await this.request('/robot/' + encodeURIComponent(serial) + '/maps'),
+    );
   }
 
   async refreshAreas(context) {
@@ -324,9 +340,7 @@ class VacuulaMatterPlatform {
         continue;
       }
 
-      const boundaries = Array.isArray(response?.boundaries)
-        ? response.boundaries
-        : Array.isArray(response?.data?.boundaries) ? response.data.boundaries : [];
+      const boundaries = normalizeMapBoundaries(response);
       const usableZones = boundaries.filter((boundary) =>
         boundary && boundary.type === 'polygon' && boundary.enabled !== false &&
         (typeof boundary.id === 'string' || typeof boundary.id === 'number')
@@ -826,12 +840,15 @@ class VacuulaMatterPlatform {
         try {
           const state = await this.getRobotState(serial);
           if (!context.accessory) {
+            // Register first: refreshAreas() publishes ServiceArea state only
+            // when the Matter accessory already exists. Previously the initial
+            // discovery ran before registration and its room list was discarded.
+            await this.registerRobot(context, robot, state);
             try {
               await this.refreshAreas(context);
             } catch (error) {
               this.log.warn('Initial room discovery failed for Neato %s: %s', serial, error.message);
             }
-            await this.registerRobot(context, robot, state);
           }
 
           if (state) {
